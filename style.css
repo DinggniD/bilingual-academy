@@ -76,3 +76,10 @@ main{padding:22px 0 calc(106px + env(safe-area-inset-bottom))}h2{font-size:22px}
 summary{cursor:pointer;font-weight:600;padding:12px 0}
 ol{padding-left:22px}li{margin-bottom:10px}
 @media(max-width:370px){.bar .tools .ib{width:35px}.brand{gap:4px}}
+.actions .addTerm{gap:2px;font-size:14px;color:var(--blue);padding:0 5px;white-space:nowrap}
+.actions .addTerm svg{width:16px}
+.actions:has(.addTerm){flex-wrap:wrap;gap:2px}
+.actions .tools{margin-left:auto}
+aside:has(.editTerm){display:flex;align-items:center;gap:14px;white-space:nowrap;padding:2px 14px}
+.editTerm{color:#93caff;min-width:44px}
+@media(max-width:370px){.actions .tools{gap:0}.actions .addTerm{padding:0 2px}}

@@ -175,7 +175,7 @@ function go(v,c,h,row){
  record();view=v;course=c;chapter=h;focusRow=row;render();if(!h&&pending)schedule(300)
 }
 function render(){
- dlg.close();actions={};document.documentElement.dataset.theme=db.prefs.theme
+ selection=null;dlg.close();actions={};document.documentElement.dataset.theme=db.prefs.theme
  header.innerHTML=`<div class="bar">${btn('<img src="./icon192.png" width="34" alt="">双语学堂',()=>go(tabs[0]),'brand')}<nav>${tabs.map((t,i)=>btn(icon(['library','star','book'][i])+t,()=>go(t),view===t||i===0&&course?'active':'')).join('')}</nav><div class="tools">${ib('cloud','云同步',syncPanel,'cloud')}${ib('search','搜索',()=>search())}${ib('settings','设置与备份',settings)}</div></div>`
  document.body.classList.toggle('reading',!!chapter)
  main.innerHTML=chapter?reader():course?detail():view===tabs[0]?home():knowledge()
@@ -336,6 +336,7 @@ function reader(){
   }).join(k==='en'?' ':'')
  }
  return `<article>${ids.map(i=>`<i id="r${i}"></i>`).join('')}${p.lang==='英文'?'':'<div>'+line('zh')+'</div>'}${p.lang==='中文'?'':'<div class="english">'+line('en')+'</div>'}<div class="row actions"><div class="strip">${r.start!=null?(chapter.url?btn(stamp(r.start),()=>play(r.start),'blue'):stamp(r.start)):''}${g.some(x=>!x.zh||!x.en)?'缺译':''}</div><div class="tools">
+ ${btn(icon('plus')+'术语',()=>collectTerm(g),'addTerm','添加术语')}
  ${ib('mark','高亮选中文字或整段',()=>highlight(g),has('marks')?'active':'')}
  ${ib('note','写笔记',()=>note(g),' '+(has('notes')?'active':''))}
  ${ib('star','收藏段落',()=>{if(has('stars'))db.stars=db.stars.filter(x=>!ids.includes(x.row));else db.stars.push({chapter:chapter.id,row:r.id,ids});refresh()},has('stars')?'active':'')}
@@ -344,7 +345,19 @@ function reader(){
  ${saveBtn(()=>{progress(chapter).fraction=1;save();go(tabs[0],course,next)},next?'完成本章，阅读下一章':'完成本章，返回目录')}</div>`
 }
 function refresh(){let y=scrollY;save();render();scrollTo(0,y)}
-let selection
+let selection,termSelection
+function selectedText(){
+ const s=getSelection()
+ if(!s||s.isCollapsed||dlg.open)return null
+ const a=s.anchorNode?.parentElement?.closest('[data-row]'),b=s.focusNode?.parentElement?.closest('[data-row]')
+ if(!a||!b||a.closest('article')!==b.closest('article')||a.dataset.lang!==b.dataset.lang)return null
+ const text=s.toString().trim().replace(/\s+/g,' ')
+ return text?{row:a.dataset.row,text}:null
+}
+// Capture before a tap on the toolbar collapses Safari's selection.
+document.addEventListener('pointerdown',e=>{
+ termSelection=e.target.closest('.addTerm')?selectedText():null
+},true)
 document.onselectionchange=()=>{
  let s=getSelection(),el=s.anchorNode?.parentElement?.closest('[data-row]')
  if(el&&s.toString().trim())selection={row:el.dataset.row,lang:el.dataset.lang,text:s.toString().trim()}
@@ -368,11 +381,32 @@ function note(g,n=db.notes.find(n=>g.some(x=>x.id===n.row))){
   refresh()
  })+(n?btn('删除笔记',()=>{if(confirm('删除这条笔记？')){db.notes=db.notes.filter(x=>x!==n);refresh()}},'danger wide'):''))
 }
-function term(t){
- modal('专业术语',field('en','英文',t?.en)+field('zh','中文',t?.zh)+field('def','释义',t?.def,'area')+saveBtn(()=>{
-  let data={en:need('en'),zh:need('zh'),def:val('def')}
-  if(t)Object.assign(t,data);else db.terms.push(data)
-  refresh()
+const termName=t=>[t.en,t.zh].filter(Boolean).join(' · ')
+const normalized=s=>s.normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ')
+function collectTerm(g){
+ const sel=termSelection||selectedText()
+ termSelection=null
+ const row=g.find(x=>x.id===sel?.row)
+ const source={title:course.name+' · '+chapter.title,zh:g.map(x=>x.zh).join(''),en:g.map(x=>x.en).join(' ')}
+ if(!row)return term(null,source)
+ const text=sel.text
+ const lang=/\p{Script=Han}/u.test(text)?'zh':'en'
+ const existing=db.terms.find(t=>normalized(t[lang])===normalized(text))
+ const entry=existing||{id:id(),en:'',zh:'',def:'',source,[lang]:text}
+ if(!existing){db.terms.unshift(entry);save()}
+ selection=null;getSelection().removeAllRanges()
+ toast(existing?'术语已在库中':'已加入术语库')
+ $('aside').insertAdjacentHTML('beforeend',btn('编辑',()=>{toast('');term(entry)},'editTerm'))
+}
+function term(t,source=t?.source){
+ const context=source?'<details><summary>查看原文</summary><small>'+esc(source.title)+'</small><p>'+esc(source.zh)+'</p><p>'+esc(source.en)+'</p></details>':''
+ modal('专业术语',field('en','英文',t?.en)+field('zh','中文',t?.zh)+field('def','释义',t?.def,'area')+context+saveBtn(()=>{
+  let data={en:val('en'),zh:val('zh'),def:val('def')}
+  if(!data.en&&!data.zh)throw Error('请至少填写一种语言的术语')
+  if(db.terms.some(x=>x!==t&&normalized(x.en)===normalized(data.en)&&normalized(x.zh)===normalized(data.zh)))throw Error('该术语已在库中')
+  if(t)Object.assign(t,data);else db.terms.unshift({...data,source})
+  if(chapter){save();dlg.close();toast(t?'术语已更新':'已加入术语库')}
+  else refresh()
  })+(t?btn('删除术语',()=>{if(confirm('删除术语？')){db.terms=db.terms.filter(x=>x!==t);refresh()}},'danger wide'):''))
 }
 const types={stars:'收藏',notes:'笔记',marks:'高亮'}
@@ -381,7 +415,7 @@ function hit(r,body){
  return btn(`<small>${esc(c.name)} · ${esc(h.title)}</small>${body}`,()=>go(tabs[0],c,h,r.id),'result')
 }
 function knowledge(){
- if(view===tabs[2])return '<div class="row"><h2>术语库</h2>'+btn(icon('plus')+'添加术语',()=>term(),'blue')+'</div>'+ (db.terms.map(t=>btn('<b>'+esc(t.en)+' · '+esc(t.zh)+'</b>'+esc(t.def),()=>term(t),'result')).join('')||'<p>添加专业术语，积累自己的双语词典。</p>')
+ if(view===tabs[2])return '<div class="row"><h2>术语库</h2>'+btn(icon('plus')+'添加术语',()=>term(),'blue')+'</div>'+ (db.terms.map(t=>btn('<b>'+esc(termName(t))+'</b>'+esc(t.def),()=>term(t),'result')).join('')||'<p>添加专业术语，积累自己的双语词典。</p>')
  return '<h2>知识库</h2><div class="strip">'+['全部',...Object.values(types)].map(t=>btn(t,()=>{filter=t;render()},filter===t?'selected':'pill')).join('')+'</div>'+
  (Object.entries(types).filter(([k,t])=>filter==='全部'||filter===t).map(([k,t])=>db[k].map(n=>{
  let g=(n.ids||[n.row]).map(i=>find(db.rows,i))
@@ -394,7 +428,7 @@ function search(local=false){
  input.oninput=()=>{
   query=input.value
   let q=query.trim().toLowerCase(),matches=(...v)=>v.join(' ').toLowerCase().includes(q)
-  $('#hits').innerHTML=!q?'':((local?'':db.courses.filter(c=>matches(c.name,c.desc,c.cat)).map(c=>btn(esc(c.name),()=>go(tabs[0],c),'result')).join('')+db.terms.filter(t=>matches(t.zh,t.en,t.def)).map(t=>btn(esc(t.en+' · '+t.zh),()=>term(t),'result')).join('')+db.chapters.filter(h=>matches(h.title,h.path)).map(h=>btn(esc(h.title),()=>go(tabs[0],parent(h),h),'result')).join(''))+
+  $('#hits').innerHTML=!q?'':((local?'':db.courses.filter(c=>matches(c.name,c.desc,c.cat)).map(c=>btn(esc(c.name),()=>go(tabs[0],c),'result')).join('')+db.terms.filter(t=>matches(t.zh,t.en,t.def)).map(t=>btn(esc(termName(t)),()=>term(t),'result')).join('')+db.chapters.filter(h=>matches(h.title,h.path)).map(h=>btn(esc(h.title),()=>go(tabs[0],parent(h),h),'result')).join(''))+
   db.rows.filter(r=>(!local||r.chapter===chapter.id)&&matches(r.zh,r.en,...db.notes.filter(n=>n.row===r.id).map(n=>n.text))).map(r=>hit(r,esc(r.zh)+'<br>'+esc(r.en)+'<br>'+esc(db.notes.find(n=>n.row===r.id)?.text))).join('')||'<p>没有匹配结果</p>')
  }
  input.focus();input.oninput()
