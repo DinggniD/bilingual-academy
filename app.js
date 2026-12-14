@@ -1,6 +1,8 @@
+import {snapshot,prepare,exchange} from './sync.js'
 import {id,align,groups,initial} from './model.js'
 const $=s=>document.querySelector(s),main=$('main'),dlg=$('dialog'),header=$('header')
 const paths={
+ cloud:'M6 18h12a4.5 4.5 0 0 0 .4-9A7 7 0 0 0 5 10a4.1 4.1 0 0 0 1 8Z',
  book:'M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21',
  library:'M4 4v16M9 4v16M14 5l5 15',note:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
  search:'M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6',
@@ -31,32 +33,153 @@ const val=n=>$('#'+n).value.trim(),need=n=>{let v=val(n);if(!v)throw Error('请�
 const saveBtn=(f,t='保存')=>btn(t,f,'primary wide')
 let db,conn,category='全部',view='课程库',course,chapter,filter='全部',query='',layout=false,focusRow,locked=false
 const chapters=c=>db.chapters.filter(h=>h.course===c.id),rows=h=>db.rows.filter(r=>r.chapter===h.id),find=(arr,k)=>arr.find(x=>x.id===k),parent=h=>find(db.courses,h.course),progress=h=>db.progress.find(p=>p.chapter===h.id)
-function save(){
- if(locked)return
- let tx=conn.transaction('data','readwrite')
- tx.onabort=()=>{locked=true;alert('存储失败，请立即在设置中导出备份，检查空间后重新加载。')}
- tx.objectStore('data').put(db,'state')
+let sync={token:'',base:null,when:0},revision=0,busy=false,pending=false,syncTimer,issue='',conflicted=false
+function status(){
+ const msg=busy?'同步中…':issue||(!sync.token?'尚未连接':!navigator.onLine?'离线 · 联网后继续':pending?'等待同步':sync.when?'上次同步 '+new Date(sync.when).toLocaleString():'等待首次同步')
+ for(const el of document.querySelectorAll('.syncStatus'))el.textContent=msg
+ const cloud=$('.cloud')
+ if(cloud){cloud.title='云同步 · '+msg;cloud.classList.toggle('warn',!!issue);cloud.classList.toggle('active',!!sync.token&&!issue)}
 }
+function schedule(delay=2000){
+ clearTimeout(syncTimer)
+ if(sync.token&&!locked)syncTimer=setTimeout(()=>runSync(),delay)
+}
+let stampLocal
+function stale(){
+ if(locked)return
+ locked=true;issue='其他标签页已修改数据，请刷新';status()
+ alert('其他标签页已修改数据。此页已暂停保存，请先导出未保存的内容，再刷新页面。')
+}
+function persist(includeSync=false,original=null){
+ if(locked)return
+ const tx=conn.transaction('data','readwrite'),store=tx.objectStore('data')
+ tx.onabort=()=>{locked=true;issue='本地存储失败，已暂停同步';status();alert('存储失败，请立即导出备份并检查空间。')}
+ const prev=stampLocal,stamp=stampLocal=id(),check=store.get('stamp')
+ const data=structuredClone(db),config=includeSync?structuredClone(sync):null
+ check.onsuccess=()=>{
+  if(check.result!==prev)return stale()
+  store.put(stamp,'stamp')
+  store.put(data,'state')
+  if(config)store.put(config,'sync-v1')
+  if(original)store.put(original,'pre-sync')
+ }
+}
+function save(){
+ revision++
+ for(const x of [...db.notes,...db.terms])if(!x.id)x.id=id()
+ persist()
+ if(sync.token){pending=true;status();schedule()}
+}
+function syncPanel(){
+ modal('云同步',`<div class="syncBox"><b class="syncStatus"></b><p>GitHub 私有仓库 · DinggniD / bilingual-academy-sync</p></div>`+
+ (sync.token?saveBtn(()=>runSync(true),'立即同步')+
+ (conflicted?'<p>可先下载本机备份。以下操作将用选定一端的整套数据替换另一端。</p>'+btn('导出本机备份',backup,'blue wide')+btn('使用云端全部数据',()=>resolveSync('cloud'),'blue wide')+btn('使用本机全部数据',()=>resolveSync('local'),'danger wide'):'')+
+ btn('下载连接前的备份',async()=>{
+  const read=conn.transaction('data').objectStore('data').get('pre-sync')
+  read.onsuccess=()=>read.result?backup(read.result):toast('没有找到备份')
+ },'blue wide')+btn('断开本机同步',()=>{
+  if(busy)return toast('请等待本次同步完成')
+  if(!confirm('断开后保留本机和云端内容，并从本机移除令牌。继续吗？'))return
+  clearTimeout(syncTimer);sync={token:'',base:null,when:0};issue='';conflicted=false;pending=false;persist(true);dlg.close();status()
+ },'danger wide'):'')+
+ `<details ${sync.token?'':'open'}><summary>${sync.token?'更换令牌':'连接这台设备'}</summary>
+ <p>首次连接会合并双方课程，保存一份连接前的本机备份。课程、字幕、笔记、收藏、高亮、术语和进度将存入私有仓库，历史版本会保留。排版偏好仅在本机保存。</p>
+ <ol><li><a target="_blank" rel="noopener noreferrer" href="https://github.com/settings/personal-access-tokens/new?name=Bilingual-${id().slice(0,6)}&amp;target_name=DinggniD&amp;contents=write&amp;expires_in=90">在 GitHub 创建专用令牌</a></li>
+ <li>选择 Only select repositories，仅勾选 <b>bilingual-academy-sync</b>。</li>
+ <li>确认 Contents 为 Read and write，点 Generate token，复制后粘贴到下方。</li></ol>
+ ${field('access','专用令牌','','password','placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false"')}
+ <p>令牌保存在当前浏览器，不进入备份。只在自己的设备上连接，请勿发送给他人。每台设备需设置一次。</p></details>`+
+ saveBtn(()=>{
+  if(busy)return toast('请等待本次同步完成')
+  const token=val('access')
+  if(!/^github_pat_[a-zA-Z0-9_]{20,}$/.test(token))throw Error('请粘贴 GitHub 细粒度令牌。')
+  const original=sync.token?null:structuredClone(db)
+  if(original)db={...prepare(db),prefs:db.prefs}
+  sync.token=token;pending=true;issue='';persist(true,original)
+  course=course&&find(db.courses,course.id)
+  render();syncPanel();runSync(true)
+ },sync.token?'保存新令牌':'连接并合并课程'))
+ const details=dlg.querySelector('details')
+ details.append(dlg.querySelector('.body').lastElementChild)
+ status()
+}
+function resolveSync(side){
+ if(confirm('确定以'+(side==='cloud'?'云端':'本机')+'全部数据为准？另一端尚未合并的修改将被替换。'))runSync(true,side)
+}
+async function runSync(manual=false,choice){
+ if(!sync.token||locked||busy||(!manual&&conflicted))return
+ if(!navigator.onLine){status();return}
+ if(!manual&&document.hidden&&!pending)return
+ if(dlg.open&&!dlg.querySelector('.syncStatus')){schedule(5000);return}
+ busy=true;issue='';status()
+ const rev=revision,local=snapshot(db)
+ try{
+  const current=await new Promise((resolve,reject)=>{
+   const read=conn.transaction('data').objectStore('data').get('stamp')
+   read.onsuccess=()=>resolve(read.result);read.onerror=()=>reject(read.error)
+  })
+  if(rev!==revision)return
+  if(current!==stampLocal)return stale()
+  const merged=await exchange(sync.token,sync.base,local,data=>{try{validate({...data,prefs:db.prefs})}catch{throw Error('云端数据不完整或存在冲突，已暂停同步。')}},choice)
+  // Do not close an editor, change a reader's position or replace newer local edits.
+  if(locked)return
+  const different=merged!==local&&JSON.stringify(merged)!==JSON.stringify(local)
+  if(rev!==revision||different&&(chapter||dlg.open&&!dlg.querySelector('.syncStatus'))){
+   pending=true;issue=chapter?'退出阅读后合并云端更新':'有新修改，等待合并';return
+  }
+  if(different){
+   db={...merged,prefs:db.prefs};revision++
+   course=course&&find(db.courses,course.id)
+  }
+  const updated=!sync.base||JSON.stringify(sync.base)!==JSON.stringify(merged)
+  sync.when=Date.now();pending=false;conflicted=false
+  if(updated||different){sync.base=structuredClone(merged);persist(true)}
+  if(different||manual){
+   const panel=dlg.open
+   if(different)render()
+   if(panel)syncPanel()
+   if(manual)toast('同步完成')
+  }
+ }catch(e){
+  issue=e instanceof TypeError||e.name==='AbortError'?'连接失败，已保留本地数据，稍后重试':e.message
+  conflicted=issue.includes('冲突')
+  if(conflicted&&dlg.querySelector('.syncStatus'))syncPanel()
+ }finally{
+  busy=false;status()
+  schedule(issue?30000:pending?2000:60000)
+ }
+}
+window.addEventListener('online',()=>schedule(100))
+window.addEventListener('offline',status)
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden)schedule(300)
+ else if(pending)runSync()
+})
 function start(){
  let request=indexedDB.open('bilingual-academy',1)
  request.onupgradeneeded=()=>request.result.createObjectStore('data')
  request.onerror=()=>main.textContent='无法访问本地数据库，请检查浏览器存储权限。'
  request.onsuccess=()=>{
   conn=request.result
-  let read=conn.transaction('data').objectStore('data').get('state')
-  read.onsuccess=()=>{db=read.result||initial();if(!read.result)save();render();if(location.search==='?check')deviceCheck()}
+  const store=conn.transaction('data').objectStore('data')
+  const previous=store.get('stamp')
+  previous.onsuccess=()=>stampLocal=previous.result
+  const config=store.get('sync-v1')
+  config.onsuccess=()=>{if(config.result)sync=config.result}
+  let read=store.get('state')
+  read.onsuccess=()=>{db=read.result||initial();if(!read.result)save();render();schedule(500);if(location.search==='?check')deviceCheck()}
  }
 }
 const tabs=['课程库','知识库','术语库']
 function go(v,c,h,row){
- record();view=v;course=c;chapter=h;focusRow=row;render()
+ record();view=v;course=c;chapter=h;focusRow=row;render();if(!h&&pending)schedule(300)
 }
 function render(){
  dlg.close();actions={};document.documentElement.dataset.theme=db.prefs.theme
- header.innerHTML=`<div class="bar">${btn('<img src="./icon192.png" width="34" alt="">双语学堂',()=>go(tabs[0]),'brand')}<nav>${tabs.map((t,i)=>btn(icon(['library','star','book'][i])+t,()=>go(t),view===t||i===0&&course?'active':'')).join('')}</nav><div class="tools">${ib('search','搜索',()=>search())}${ib('settings','设置与备份',settings)}</div></div>`
+ header.innerHTML=`<div class="bar">${btn('<img src="./icon192.png" width="34" alt="">双语学堂',()=>go(tabs[0]),'brand')}<nav>${tabs.map((t,i)=>btn(icon(['library','star','book'][i])+t,()=>go(t),view===t||i===0&&course?'active':'')).join('')}</nav><div class="tools">${ib('cloud','云同步',syncPanel,'cloud')}${ib('search','搜索',()=>search())}${ib('settings','设置与备份',settings)}</div></div>`
  document.body.classList.toggle('reading',!!chapter)
  main.innerHTML=chapter?reader():course?detail():view===tabs[0]?home():knowledge()
- window.scrollTo(0,0)
+ status();window.scrollTo(0,0)
  if(chapter){
   let r=focusRow||progress(chapter)?.row||rows(chapter)[0]?.id
   focusRow=null
@@ -281,9 +404,10 @@ function settings(read=false){
  modal(read?'阅读设置':'设置与备份','<div class="strip">'+['自动','浅色','深色','护眼'].map(t=>btn(t,()=>{p.theme=t;document.documentElement.dataset.theme=t;save();settings(read)},p.theme===t?'selected':'pill')).join('')+'</div>'+
  [['size','字号',14,32,1],['line','行距',1.3,2.6,.05],['gap','段距',6,60,2]].map(([k,t,min,max,step])=>field(k,t,p[k],'range',`min="${min}" max="${max}" step="${step}"`)).join('')+
  saveBtn(()=>{for(let k of ['size','line','gap'])p[k]=+val(k);refresh()},'应用排版')+
- (read?'':'<h3>本地数据</h3><p>数据仅保存在当前浏览器。清理网站数据或更换设备前请导出备份。</p>'+btn('导出完整备份',backup,'blue wide')+field('restore','恢复备份（替换全部数据）','','file','accept=".json,application/json"')+'<p>在 iPhone Safari 中打开 HTTPS 网址，轻点分享，选择“添加到主屏幕”。</p>'))
+ (read?'':btn(icon('cloud')+'云同步',syncPanel,'blue wide')+'<h3>本地数据</h3><p>清理网站数据或更换设备前请导出备份。恢复备份前请先断开云同步。</p>'+btn('导出完整备份',backup,'blue wide')+field('restore','恢复备份（替换全部数据）','','file','accept=".json,application/json"')+'<p>在 iPhone Safari 中打开 HTTPS 网址，轻点分享，选择“添加到主屏幕”。</p>'))
  if(!read)$('#restore').onchange=async e=>{
   try{
+   if(sync.token)return alert('请先断开云同步，以免覆盖其他设备的数据。')
    let data=JSON.parse(await e.target.files[0].text())
    validate(data)
    if(confirm('将用备份中的 '+data.courses.length+' 门课程替换全部本地数据，确定继续？')){
@@ -292,9 +416,9 @@ function settings(read=false){
   }catch{alert('备份无效或版本不兼容')}
  }
 }
-function backup(){
+function backup(data=db){
  let a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='双语学堂-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='双语学堂-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
 function validate(d){
  function check(x){if(!x)throw Error()}
@@ -303,8 +427,9 @@ function validate(d){
  for(let [k,v] of Object.entries(initial().prefs))check(typeof d.prefs[k]===typeof v)
  for(let list of [d.rows,d.chapters,d.courses]){
   check(new Set(list.map(x=>x.id)).size===list.length)
-  list.forEach(x=>check(/^[a-z0-9-]{36}$/.test(x.id)))
+  list.forEach(x=>check(typeof x.id==='string'&&/^[a-z0-9-]{36}$/.test(x.id)))
  }
+ d.terms.forEach(t=>check(typeof t.en==='string'&&typeof t.zh==='string'))
  d.progress.forEach(p=>check(Number.isFinite(p.at)&&Number.isFinite(p.fraction)&&p.fraction>=0&&p.fraction<=1))
  d.rows.forEach(r=>check(r.start===null||Number.isFinite(r.start)))
  d.marks.forEach(m=>check(['zh','en'].includes(m.lang)&&typeof m.text==='string'))
