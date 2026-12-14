@@ -1,0 +1,352 @@
+import {id,align,groups,initial} from './model.js'
+const $=s=>document.querySelector(s),main=$('main'),dlg=$('dialog'),header=$('header')
+const paths={
+ book:'M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21',
+ library:'M4 4v16M9 4v16M14 5l5 15',note:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
+ search:'M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6',
+ plus:'M12 4v16M4 12h16',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',close:'M6 6l12 12M6 18L18 6',
+ star:'M6 4Q6 3 7 3H17Q18 3 18 4V21L12 17L6 21Z',settings:'M10 2h4l.7 2.5 2 .9 2.5-1.1 2 3.5-1.8 2V14l1.8 2-2 3.5-2.5-1.1-2 .9L14 22h-4l-.7-2.7-2-.9-2.5 1.1-2-3.5 1.8-2V9.8l-1.8-2 2-3.5 2.5 1.1 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0',
+ list:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+ edit:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',mark:'M4 18l4-4 4 4-4 4H4zM7 13L17 3l5 5-10 10z'}
+const icon=k=>`<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let actions={},seq=0
+function btn(label,fn,cls='',title=''){
+ let k=++seq;actions[k]=fn
+ return `<button type="button" data-k="${k}" class="${cls}" title="${esc(title)}">${label}</button>`
+}
+const ib=(i,title,f,c='')=>btn(icon(i),f,'ib '+c,title)
+let timer
+function toast(msg){$('aside').textContent=msg;clearTimeout(timer);timer=setTimeout(()=>$('aside').textContent='',3200)}
+document.addEventListener('click',async e=>{
+ let b=e.target.closest('button[data-k]')
+ if(b)try{await actions[b.dataset.k]?.()}catch(err){alert(err.message)}
+})
+function modal(title,html){
+ dlg.innerHTML=`<div class="row sticky"><h2>${esc(title)}</h2>${ib('close','关闭',()=>dlg.close())}</div><div class="body">${html}</div>`
+ dlg.showModal();dlg.scrollTop=0
+}
+const field=(name,label,value='',type='text',attrs='')=>`<label>${label}${type==='area'?`<textarea id="${name}" ${attrs}>${esc(value)}</textarea>`:`<input id="${name}" type="${type}" value="${esc(value)}" ${attrs}>`}</label>`
+const val=n=>$('#'+n).value.trim(),need=n=>{let v=val(n);if(!v)throw Error('请填写'+$('#'+n).parentElement.firstChild.textContent);return v}
+const saveBtn=(f,t='保存')=>btn(t,f,'primary wide')
+let db,conn,category='全部',view='课程库',course,chapter,filter='全部',query='',layout=false,focusRow,locked=false
+const chapters=c=>db.chapters.filter(h=>h.course===c.id),rows=h=>db.rows.filter(r=>r.chapter===h.id),find=(arr,k)=>arr.find(x=>x.id===k),parent=h=>find(db.courses,h.course),progress=h=>db.progress.find(p=>p.chapter===h.id)
+function save(){
+ if(locked)return
+ let tx=conn.transaction('data','readwrite')
+ tx.onabort=()=>{locked=true;alert('存储失败，请立即在设置中导出备份，检查空间后重新加载。')}
+ tx.objectStore('data').put(db,'state')
+}
+function start(){
+ let request=indexedDB.open('bilingual-academy',1)
+ request.onupgradeneeded=()=>request.result.createObjectStore('data')
+ request.onerror=()=>main.textContent='无法访问本地数据库，请检查浏览器存储权限。'
+ request.onsuccess=()=>{
+  conn=request.result
+  let read=conn.transaction('data').objectStore('data').get('state')
+  read.onsuccess=()=>{db=read.result||initial();if(!read.result)save();render();if(location.search==='?check')deviceCheck()}
+ }
+}
+const tabs=['课程库','知识库','术语库']
+function go(v,c,h,row){
+ record();view=v;course=c;chapter=h;focusRow=row;render()
+}
+function render(){
+ dlg.close();actions={};document.documentElement.dataset.theme=db.prefs.theme
+ header.innerHTML=`<div class="bar">${btn('<img src="./icon192.png" width="34" alt="">双语学堂',()=>go(tabs[0]),'brand')}<nav>${tabs.map((t,i)=>btn(icon(['library','star','book'][i])+t,()=>go(t),view===t||i===0&&course?'active':'')).join('')}</nav><div class="tools">${ib('search','搜索',()=>search())}${ib('settings','设置与备份',settings)}</div></div>`
+ document.body.classList.toggle('reading',!!chapter)
+ main.innerHTML=chapter?reader():course?detail():view===tabs[0]?home():knowledge()
+ window.scrollTo(0,0)
+ if(chapter){
+  let r=focusRow||progress(chapter)?.row||rows(chapter)[0]?.id
+  focusRow=null
+  const target=document.getElementById('r'+r)?.closest('article')
+  if(target&&target!==$('article'))target.scrollIntoView()
+  track()
+ }
+}
+const pct=c=>Math.round(100*chapters(c).reduce((s,h)=>s+(progress(h)?.fraction||0),0)/(chapters(c).length||1))
+const meter=n=>`<div class="meter"><div style="width:${n}%"></div></div>`
+function art(n){
+ if(typeof n==='string')return `<img class="cover" src="${esc(n)}" alt="">`
+ const loop=(m,f)=>Array.from({length:m},(_,i)=>f(i)).join('')
+ let design=[
+ loop(14,i=>`<path transform="rotate(${i*25.714})" d="M-8 4L-5 -${50+i%3*5}L5 -${54+i%4*3}L9 3Z" fill="#fff5df"/>`),
+ loop(42,i=>`<ellipse transform="rotate(${i*4.286})" rx="68" ry="31" stroke="white" stroke-width="1.05"/>`),
+ loop(4,i=>`<path transform="translate(0 ${28-i*19})" d="M-64 0L0 -30L64 0L0 31Z" fill="${['#136960','#228b79','#62b9a0','#e5fff0'][i]}" stroke="#e8fff8" stroke-width="1.5"/>`),
+ loop(31,i=>`<path stroke="#fff" stroke-width="1.35" d="M-100 ${i-7} Q-60 ${-112+i*5} 0 ${i-16} T100 ${i-24}"/>`)
+ ][n]
+ return `<div class="cover c${n}"><svg viewBox="-140 -85 280 170" fill="none">${design}</svg></div>`
+}
+function home(){
+ let last=[...db.progress].sort((a,b)=>b.at-a.at)[0],h=find(db.chapters,last?.chapter),c=h&&parent(h)
+ let cats=['全部',...new Set(db.courses.map(x=>x.cat).filter(x=>x!=='全部'))]
+ if(!cats.includes(category))category='全部'
+ return (c?`<h2>继续学习</h2><section class="hero"><div class="eyebrow">${icon('book')}${esc(c.name)}</div><h1>${esc(h.title)}</h1><div class="stat">第 ${chapters(c).indexOf(h)+1} 章 · 共 ${chapters(c).length} 章 ${meter(pct(c))}${pct(c)}%</div>${btn(icon('book')+'继续阅读',()=>go(tabs[0],c,h),'primary')}</section>`:'')+
+ `<div class="row"><h2>我的课程 <small>${db.courses.length}</small></h2>${btn(icon('plus')+'新建课程',()=>editCourse(),'blue')}</div><div class="row filters"><div class="strip">${cats.map(t=>btn(esc(t),()=>{category=t;render()},category===t?'selected':'pill')).join('')}</div>${ib(layout?'grid':'list','切换视图',()=>{layout=!layout;render()})}</div><div class="grid ${layout?'vertical':''}">${db.courses.filter(c=>category==='全部'||c.cat===category).map(c=>btn(art(c.cover)+`<div class="caption"><strong>${esc(c.name)}</strong><div class="row meta">${chapters(c).length} 章 <span>${pct(c)?pct(c)+'%':'未开始'}</span></div>${meter(pct(c))}</div>`,()=>go(tabs[0],c),'card')).join('')||'<p>新建课程，导入你的第一份字幕。</p>'}</div>`
+}
+function editCourse(c){
+ modal(c?'编辑课程':'新建课程',field('name','课程名称',c?.name)+field('cat','分类',c?.cat,'text','list="cats" placeholder="未分类"')+`<datalist id="cats">${[...new Set(db.courses.map(x=>x.cat))].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`+field('desc','课程简介',c?.desc,'area')+field('cover','自定义封面','', 'file','accept="image/*"')+`<div class="strip">${[0,1,2,3].map(n=>btn(art(n),()=>{cover=n;$('#cover').value='';show()},'sample')).join('')}</div>`+saveBtn(async()=>{
+  let name=need('name'),cat=val('cat')||'未分类',desc=val('desc')
+  if(cat==='全部')throw Error('请更换分类名')
+  let file=$('#cover').files[0]
+  if(file){
+   let image=await createImageBitmap(file),canvas=document.createElement('canvas')
+   canvas.width=960;canvas.height=584
+   let scale=Math.max(960/image.width,584/image.height),w=image.width*scale,h=image.height*scale
+   canvas.getContext('2d').drawImage(image,(960-w)/2,(584-h)/2,w,h);cover=canvas.toDataURL('image/jpeg',.87)
+  }
+  navigator.storage?.persist?.().catch(()=>{});if(!c){c={id:id()};db.courses.unshift(c)}
+  Object.assign(c,{name,cat,desc,cover});category='全部';save();go(tabs[0],c)
+ })+(c?btn('删除课程',()=>remove(c),'danger wide'):''))
+ let cover=c?.cover??0
+ function show(){document.querySelectorAll('.sample').forEach((e,i)=>e.classList.toggle('chosen',cover===i))}
+ show()
+}
+function remove(c,h){
+ if(!confirm('确认删除'+(h?h.title:c.name)+'及其全部关联内容和笔记？'))return
+ let ids=(h?[h]:chapters(c)).map(x=>x.id)
+ for(let k of ['sources','rows','notes','stars','marks','progress'])db[k]=db[k].filter(x=>!ids.includes(x.chapter))
+ db.chapters=db.chapters.filter(x=>!ids.includes(x.id))
+ if(!h)db.courses=db.courses.filter(x=>x!==c)
+ save();go(tabs[0],h?c:null)
+}
+const back=(label,f)=>btn(icon('back')+esc(label),f,'blue')
+function detail(){
+ return `<div class="row">${back('课程库',()=>go(tabs[0]))}${btn(icon('edit')+'编辑课程',()=>editCourse(course),'blue')}</div><div class="intro">${art(course.cover)}<div><h1>${esc(course.name)}</h1><p>${esc(course.cat)} · 已完成 ${pct(course)}%</p>${esc(course.desc)}</div></div><div class="row"><h2>课程目录</h2>${btn(icon('plus')+'添加章节',()=>editChapter(),'blue')}</div>${toc(true)}`
+}
+function toc(edit){
+ let prev=[]
+ return chapters(course).map((h,i)=>{
+  let dirs=h.path.split('/').filter(Boolean),prefix='',same=true
+  dirs.forEach((d,k)=>{same=same&&prev[k]===d;if(!same)prefix+=`<h3 style="padding-left:${Math.min(k,5)*12}px">${esc(d)}</h3>`});prev=dirs
+  return prefix+`<div class="row item" style="padding-left:${Math.min(dirs.length,5)*12}px">${btn(`<small>${i+1}</small>${esc(h.title)}`,()=>go(tabs[0],course,h),chapter===h?'active grow':'grow')}<small>${Math.round((progress(h)?.fraction||0)*100)}%</small>${edit?ib('edit','编辑章节与排序',()=>editChapter(h)):''}</div>`
+ }).join('')||'<p>添加章节并导入英文或中文字幕。</p>'
+}
+function videoID(s){
+ if(!s)return ''
+ try{let u=new URL(s),v=u.hostname==='youtu.be'?u.pathname.slice(1):/(^|\.)youtube\.com$/.test(u.hostname)&&(u.searchParams.get('v')||u.pathname.split('/')[2]);if(/^[\w-]{11}$/.test(v))return v}catch{}
+ throw Error('请检查 YouTube 链接')
+}
+function editChapter(h){
+ let list=chapters(course),source=db.sources.find(x=>x.chapter===h?.id)
+ modal(h?'编辑章节':'添加章节',field('title','章节名称',h?.title)+field('path','多级目录',h?.path,'text','placeholder="第一单元 / 入门"')+field('pos','章节顺序',h?list.indexOf(h)+1:list.length+1,'number','min="1"')+field('url','YouTube 链接（可选）',h?.url)+
+ ['en','zh'].map(k=>field(k+'file',(k==='en'?'英文':'中文')+'字幕 · SRT / VTT / TXT','','file','accept=".srt,.vtt,.txt,text/plain,text/vtt"')+field(k,'或粘贴原文',source?.[k],'area')).join('')+
+ saveBtn(()=>{
+  let title=need('title'),url=val('url'),path=val('path').split('/').map(x=>x.trim()).filter(Boolean).join('/'),pos=Math.max(0,parseInt(val('pos'))-1||0)
+  videoID(url)
+  let en=val('en'),zh=val('zh'),changed=!h||en!==source.en||zh!==source.zh
+  let data=changed?align(en,zh):structuredClone(rows(h))
+  if(!data.length)throw Error('请至少导入一种语言的字幕')
+  let ch={id:h?.id||id(),course:course.id,title,url,path}
+  function commit(data){
+   if(h&&changed&&!confirm('替换原文会清除本章旧校正、笔记、标记与进度。建议先备份。继续吗？'))return
+   if(changed)for(let k of ['notes','marks','stars','progress'])db[k]=db[k].filter(x=>x.chapter!==ch.id)
+   db.sources=db.sources.filter(x=>x.chapter!==ch.id).concat({chapter:ch.id,en,zh})
+   db.rows=db.rows.filter(x=>x.chapter!==ch.id).concat(data.map(x=>({...x,chapter:ch.id})))
+   list=list.filter(x=>x!==h);list.splice(pos,0,ch);db.chapters=db.chapters.filter(x=>x.course!==course.id).concat(list)
+   save();go(tabs[0],course)
+  }
+  if(changed)correct(data,commit)
+  else commit(data)
+ },'保存或预览字幕')+(h?btn('校正现有字幕',()=>correct(structuredClone(rows(h)),data=>{db.rows=db.rows.filter(x=>x.chapter!==h.id).concat(data);save();render()}),'blue wide')+btn('删除章节',()=>remove(course,h),'danger wide'):''))
+ for(let k of ['en','zh'])$('#'+k+'file').onchange=async e=>{
+  let f=e.target.files[0];if(!f)return
+  $('#'+k).value=await f.text()
+  if(!val('title'))$('#title').value=f.name.replace(/\.[^.]+$/,'')
+ }
+}
+function correct(data,commit){
+ let index=0
+ function show(){
+  let r=data[index]
+  function sync(){
+   r.en=val('cen');r.zh=val('czh')
+   let a=val('start'),b=val('end')
+   if(+a<0||b&&+b<+a)throw Error('请检查时间')
+   r.start=a===''?null:+a;r.end=b===''?null:+b
+  }
+  function move(i){sync();index=i;show()}
+  modal('字幕校正',`<div class="row">${btn('上一条',()=>move(Math.max(0,index-1)))}${index+1} / ${data.length}${btn('下一条',()=>move(Math.min(data.length-1,index+1)))}</div>`+
+   field('jump','跳到第几条',index+1,'number','min="1"')+btn('跳转',()=>move(Math.min(data.length-1,Math.max(0,(parseInt(val('jump'))||1)-1))),'blue')+btn('定位缺译（'+data.filter(x=>!x.en||!x.zh).length+'）',()=>{sync();let i=data.findIndex((x,i)=>i>index&&(!x.en||!x.zh));if(i<0)i=data.findIndex(x=>!x.en||!x.zh);if(i>=0)move(i);else show()},'blue')+
+   '<div class="row">'+field('start','开始（秒）',r.start,'number','step=".001"')+field('end','结束（秒）',r.end,'number','step=".001"')+'</div>'+field('czh','中文',r.zh,'area')+field('cen','英文',r.en,'area')+
+   '<div class="row">'+[-1,1].map(n=>btn(n<0?'中文与上条互换':'中文与下条互换',()=>{sync();let other=data[index+n];if(other){[other.zh,r.zh]=[r.zh,other.zh];show()}},'blue')).join('')+'</div>'+saveBtn(()=>{sync();if(data.some(x=>!x.en&&!x.zh))throw Error('请补充空白字幕');commit(data)},'保存全部字幕'))
+ }
+ show()
+}
+let scrollTimer,tracked
+function track(){
+ tracked=chapter
+ record()
+}
+function record(){
+ if(!tracked||tracked!==chapter||!document.querySelector('article'))return
+ const all=[...document.querySelectorAll('article')]
+ let i=all.findLastIndex(a=>a.getBoundingClientRect().top<=145)
+ i=Math.max(0,i)
+ let row=all[i].firstElementChild.id.slice(1)
+ let fraction=scrollY>0&&scrollY+innerHeight>=document.body.scrollHeight-3?1:i/all.length
+ let p=progress(chapter)
+ if(p?.row===row&&p.fraction>=fraction&&p.at===Math.max(...db.progress.map(x=>x.at)))return
+ if(!p){p={chapter:chapter.id};db.progress.push(p)}
+ Object.assign(p,{row,fraction:Math.max(p.fraction||0,fraction),at:Date.now()});save()
+}
+window.onscroll=()=>{if(!chapter)return;clearTimeout(scrollTimer);scrollTimer=setTimeout(record,250)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)record()})
+function play(sec){
+ let v=videoID(chapter.url),t=Math.floor(sec||0)
+ $('#video').innerHTML=`<iframe allowfullscreen allow="autoplay" src="https://www.youtube-nocookie.com/embed/${v}?start=${t}&autoplay=1"></iframe><div class="row"><a target="_blank" rel="noopener" href="https://youtu.be/${v}?t=${t}">在 YouTube 打开 ↗</a>${btn('关闭视频',()=>$('#video').innerHTML='')}</div>`
+ window.scrollTo(0,0)
+}
+const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
+function reader(){
+ let p=db.prefs,list=chapters(course),next=list[list.indexOf(chapter)+1]
+ return `<div class="reader" style="--size:${p.size}px;--line:${p.line};--gap:${p.gap}px"><div class="row sticky controls">${back('目录',()=>go(tabs[0],course))}<div class="tools">${ib('list','跳转章节',()=>modal('课程目录',toc(false)))}${ib('search','搜索本章',()=>search(true))}${btn('Aa',()=>settings(true),'ib')}</div></div>
+ <div class="row"><small>${esc(course.name)}</small>${chapter.url?btn('▷ 播放视频',()=>play(0),'blue'):''}</div><h1>${esc(chapter.title)}</h1><div id="video"></div><div class="strip">${['中文','对照','英文'].map(t=>btn(t,()=>{record();p.lang=t;save();render()},t===p.lang?'selected':'pill')).join('')}${btn(p.raw?'原始字幕':'语义段落',()=>{record();p.raw=!p.raw;save();render()},'blue')}</div>
+ ${groups(rows(chapter),p.raw).map(g=>{
+ let r=g[0],ids=g.map(x=>x.id),has=k=>db[k].some(x=>ids.includes(x.row))
+ function line(k){
+  return g.map(x=>{
+   let text=esc(x[k]),m=db.marks.find(m=>m.row===x.id&&m.lang===k)
+   if(m&&x[k].includes(m.text))text=text.replace(esc(m.text),s=>'<mark>'+s+'</mark>')
+   return `<span data-row="${x.id}" data-lang="${k}">${text}</span>`
+  }).join(k==='en'?' ':'')
+ }
+ return `<article>${ids.map(i=>`<i id="r${i}"></i>`).join('')}${p.lang==='英文'?'':'<div>'+line('zh')+'</div>'}${p.lang==='中文'?'':'<div class="english">'+line('en')+'</div>'}<div class="row actions"><div class="strip">${r.start!=null?(chapter.url?btn(stamp(r.start),()=>play(r.start),'blue'):stamp(r.start)):''}${g.some(x=>!x.zh||!x.en)?'缺译':''}</div><div class="tools">
+ ${ib('mark','高亮选中文字或整段',()=>highlight(g),has('marks')?'active':'')}
+ ${ib('note','写笔记',()=>note(g),' '+(has('notes')?'active':''))}
+ ${ib('star','收藏段落',()=>{if(has('stars'))db.stars=db.stars.filter(x=>!ids.includes(x.row));else db.stars.push({chapter:chapter.id,row:r.id,ids});refresh()},has('stars')?'active':'')}
+ ${ib('edit','校正字幕',()=>correct(structuredClone(g),data=>{data.forEach(x=>Object.assign(find(db.rows,x.id),x));refresh()}))}</div></div></article>`
+ }).join('')}
+ ${saveBtn(()=>{progress(chapter).fraction=1;save();go(tabs[0],course,next)},next?'完成本章，阅读下一章':'完成本章，返回目录')}</div>`
+}
+function refresh(){let y=scrollY;save();render();scrollTo(0,y)}
+let selection
+document.onselectionchange=()=>{
+ let s=getSelection(),el=s.anchorNode?.parentElement?.closest('[data-row]')
+ if(el&&s.toString().trim())selection={row:el.dataset.row,lang:el.dataset.lang,text:s.toString().trim()}
+}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('button'))selection=null})
+function highlight(g){
+ let ids=g.map(x=>x.id),sel=selection
+ selection=null
+ let chosen=sel&&g.some(x=>x.id===sel.row&&x[sel.lang].includes(sel.text))
+ let old=db.marks.some(x=>ids.includes(x.row))
+ db.marks=db.marks.filter(x=>!ids.includes(x.row)||chosen&&(x.row!==sel.row||x.lang!==sel.lang))
+ if(chosen)db.marks.push({...sel,chapter:chapter.id})
+ else if(!old)for(let r of g)for(let lang of ['zh','en'])if(r[lang]&&db.prefs.lang!==(lang==='zh'?'英文':'中文'))db.marks.push({row:r.id,chapter:chapter.id,lang,text:r[lang]})
+ refresh()
+}
+function note(g,n=db.notes.find(n=>g.some(x=>x.id===n.row))){
+ modal('个人笔记','<p>'+esc(g.map(x=>x.zh||x.en).join(''))+'</p>'+field('memo','笔记',n?.text,'area')+saveBtn(()=>{
+  let text=need('memo')
+  if(n)n.text=text
+  else db.notes.push({row:g[0].id,chapter:g[0].chapter,text,ids:g.map(x=>x.id)})
+  refresh()
+ })+(n?btn('删除笔记',()=>{if(confirm('删除这条笔记？')){db.notes=db.notes.filter(x=>x!==n);refresh()}},'danger wide'):''))
+}
+function term(t){
+ modal('专业术语',field('en','英文',t?.en)+field('zh','中文',t?.zh)+field('def','释义',t?.def,'area')+saveBtn(()=>{
+  let data={en:need('en'),zh:need('zh'),def:val('def')}
+  if(t)Object.assign(t,data);else db.terms.push(data)
+  refresh()
+ })+(t?btn('删除术语',()=>{if(confirm('删除术语？')){db.terms=db.terms.filter(x=>x!==t);refresh()}},'danger wide'):''))
+}
+const types={stars:'收藏',notes:'笔记',marks:'高亮'}
+function hit(r,body){
+ let h=find(db.chapters,r.chapter),c=parent(h)
+ return btn(`<small>${esc(c.name)} · ${esc(h.title)}</small>${body}`,()=>go(tabs[0],c,h,r.id),'result')
+}
+function knowledge(){
+ if(view===tabs[2])return '<div class="row"><h2>术语库</h2>'+btn(icon('plus')+'添加术语',()=>term(),'blue')+'</div>'+ (db.terms.map(t=>btn('<b>'+esc(t.en)+' · '+esc(t.zh)+'</b>'+esc(t.def),()=>term(t),'result')).join('')||'<p>添加专业术语，积累自己的双语词典。</p>')
+ return '<h2>知识库</h2><div class="strip">'+['全部',...Object.values(types)].map(t=>btn(t,()=>{filter=t;render()},filter===t?'selected':'pill')).join('')+'</div>'+
+ (Object.entries(types).filter(([k,t])=>filter==='全部'||filter===t).map(([k,t])=>db[k].map(n=>{
+ let g=(n.ids||[n.row]).map(i=>find(db.rows,i))
+ return '<div class="row item">'+hit(g[0],'<b>'+t+' · '+esc(n.text||g.map(x=>x.zh||x.en).join(''))+'</b>'+esc(g.map(x=>x.en).join(' ')))+(k==='notes'?ib('edit','编辑',()=>note(g,n)):ib('close','移除',()=>{db[k]=db[k].filter(x=>x!==n);refresh()}))+'</div>'
+ }).join('')).join('')||'<p>阅读时标记的重点、收藏和笔记会汇总在这里。</p>')
+}
+function search(local=false){
+ modal(local?'搜索本章':'全文搜索',field('query','',query,'search','placeholder="搜索中文或英文"')+'<div id="hits"></div>')
+ let input=$('#query')
+ input.oninput=()=>{
+  query=input.value
+  let q=query.trim().toLowerCase(),matches=(...v)=>v.join(' ').toLowerCase().includes(q)
+  $('#hits').innerHTML=!q?'':((local?'':db.courses.filter(c=>matches(c.name,c.desc,c.cat)).map(c=>btn(esc(c.name),()=>go(tabs[0],c),'result')).join('')+db.terms.filter(t=>matches(t.zh,t.en,t.def)).map(t=>btn(esc(t.en+' · '+t.zh),()=>term(t),'result')).join('')+db.chapters.filter(h=>matches(h.title,h.path)).map(h=>btn(esc(h.title),()=>go(tabs[0],parent(h),h),'result')).join(''))+
+  db.rows.filter(r=>(!local||r.chapter===chapter.id)&&matches(r.zh,r.en,...db.notes.filter(n=>n.row===r.id).map(n=>n.text))).map(r=>hit(r,esc(r.zh)+'<br>'+esc(r.en)+'<br>'+esc(db.notes.find(n=>n.row===r.id)?.text))).join('')||'<p>没有匹配结果</p>')
+ }
+ input.focus();input.oninput()
+}
+function settings(read=false){
+ let p=db.prefs
+ modal(read?'阅读设置':'设置与备份','<div class="strip">'+['自动','浅色','深色','护眼'].map(t=>btn(t,()=>{p.theme=t;document.documentElement.dataset.theme=t;save();settings(read)},p.theme===t?'selected':'pill')).join('')+'</div>'+
+ [['size','字号',14,32,1],['line','行距',1.3,2.6,.05],['gap','段距',6,60,2]].map(([k,t,min,max,step])=>field(k,t,p[k],'range',`min="${min}" max="${max}" step="${step}"`)).join('')+
+ saveBtn(()=>{for(let k of ['size','line','gap'])p[k]=+val(k);refresh()},'应用排版')+
+ (read?'':'<h3>本地数据</h3><p>数据仅保存在当前浏览器。清理网站数据或更换设备前请导出备份。</p>'+btn('导出完整备份',backup,'blue wide')+field('restore','恢复备份（替换全部数据）','','file','accept=".json,application/json"')+'<p>在 iPhone Safari 中打开 HTTPS 网址，轻点分享，选择“添加到主屏幕”。</p>'))
+ if(!read)$('#restore').onchange=async e=>{
+  try{
+   let data=JSON.parse(await e.target.files[0].text())
+   validate(data)
+   if(confirm('将用备份中的 '+data.courses.length+' 门课程替换全部本地数据，确定继续？')){
+    db=data;save();go(tabs[0]);toast('已导入备份')
+   }
+  }catch{alert('备份无效或版本不兼容')}
+ }
+}
+function backup(){
+ let a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='双语学堂-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+function validate(d){
+ function check(x){if(!x)throw Error()}
+ check(d.version===1&&['自动','浅色','深色','护眼'].includes(d.prefs.theme)&&['中文','对照','英文'].includes(d.prefs.lang))
+ for(let [k,v] of Object.entries(initial()))if(Array.isArray(v))check(Array.isArray(d[k]))
+ for(let [k,v] of Object.entries(initial().prefs))check(typeof d.prefs[k]===typeof v)
+ for(let list of [d.rows,d.chapters,d.courses]){
+  check(new Set(list.map(x=>x.id)).size===list.length)
+  list.forEach(x=>check(/^[a-z0-9-]{36}$/.test(x.id)))
+ }
+ d.progress.forEach(p=>check(Number.isFinite(p.at)&&Number.isFinite(p.fraction)&&p.fraction>=0&&p.fraction<=1))
+ d.rows.forEach(r=>check(r.start===null||Number.isFinite(r.start)))
+ d.marks.forEach(m=>check(['zh','en'].includes(m.lang)&&typeof m.text==='string'))
+ d.courses.forEach(c=>check(c.name&&([0,1,2,3].includes(c.cover)||/^data:image\/jpeg;base64,/.test(c.cover))))
+ d.chapters.forEach(h=>{check(find(d.courses,h.course)&&typeof h.path==='string'&&h.title&&d.sources.some(s=>s.chapter===h.id)&&d.rows.some(r=>r.chapter===h.id));videoID(h.url)})
+ for(let k of ['sources','rows','notes','stars','marks','progress'])for(let x of d[k]){
+  check(find(d.chapters,x.chapter))
+  if(['rows','sources'].includes(k))check(typeof x.en==='string'&&typeof x.zh==='string')
+  else {check(find(d.rows,x.row)?.chapter===x.chapter);if(x.ids){check(x.ids.length>0);x.ids.forEach(i=>check(find(d.rows,i)?.chapter===x.chapter))}}
+ }
+}
+start()
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('离线缓存失败，请联网刷新'))
+
+async function deviceCheck(){
+ const results=document.createElement('div')
+ modal('设备自测','<p id="device"></p><div id="checks"></div><p>检查在本机完成，不上传测试结果。关闭后可试读，断网后重新打开可验证离线启动。</p>')
+ $('#device').textContent=[/iPhone/.test(navigator.userAgent)?'iPhone 浏览器标识':'其他浏览器标识',innerWidth+' × '+innerHeight,navigator.standalone||matchMedia('(display-mode: standalone)').matches?'主屏幕':'浏览器',navigator.onLine?'联网':'离线'].join(' · ')
+ $('#checks').append(results)
+ async function check(name,test){
+  const item=document.createElement('p');results.append(item);item.textContent=name+' …'
+  try{
+   if(!await test())throw Error('检查未通过')
+   item.textContent='通过 · '+name
+  }catch(e){item.textContent='未通过 · '+name+' · '+e.message}
+ }
+ await check('首页布局无横向溢出',()=>main.scrollWidth<=main.clientWidth+1)
+ await check('SRT / VTT 双语配对',()=>{
+  const data=align('WEBVTT\n\n00:01.000 --> 00:03.000\nHello','1\n00:00:01,000 --> 00:00:03,000\n你好')
+  return data.length===1&&data[0].en==='Hello'&&data[0].zh==='你好'
+ })
+ await check('本地数据库读写',()=>new Promise((resolve,reject)=>{
+  const key='check-'+id(),tx=conn.transaction('data','readwrite'),table=tx.objectStore('data')
+  table.put('测试',key)
+  const read=table.get(key)
+  table.delete(key)
+  tx.oncomplete=()=>resolve(read.result==='测试')
+  tx.onabort=()=>reject(Error('写入失败'))
+ }))
+ await check('离线服务已激活',async()=>!!(await Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(r,10000))]))?.active)
+ await check('课程页与阅读器缓存完整',async()=>{
+  const files=['./','./app.js','./model.js','./style.css','./mountain.jpg']
+  return (await Promise.all(files.map(f=>caches.match(f)))).every(r=>r?.ok)
+ })
+}
