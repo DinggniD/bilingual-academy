@@ -1,16 +1,7 @@
+import {icon} from './icons.js'
 import {snapshot,prepare,exchange} from './sync.js'
 import {id,align,groups,initial} from './model.js'
 const $=s=>document.querySelector(s),main=$('main'),dlg=$('dialog'),header=$('header')
-const paths={
- cloud:'M6 18h12a4.5 4.5 0 0 0 .4-9A7 7 0 0 0 5 10a4.1 4.1 0 0 0 1 8Z',
- book:'M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21',
- library:'M4 4v16M9 4v16M14 5l5 15',note:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
- search:'M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6',
- plus:'M12 4v16M4 12h16',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',close:'M6 6l12 12M6 18L18 6',
- star:'M6 4Q6 3 7 3H17Q18 3 18 4V21L12 17L6 21Z',settings:'M10 2h4l.7 2.5 2 .9 2.5-1.1 2 3.5-1.8 2V14l1.8 2-2 3.5-2.5-1.1-2 .9L14 22h-4l-.7-2.7-2-.9-2.5 1.1-2-3.5 1.8-2V9.8l-1.8-2 2-3.5 2.5 1.1 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0',
- list:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
- edit:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',mark:'M4 18l4-4 4 4-4 4H4zM7 13L17 3l5 5-10 10z'}
-const icon=k=>`<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 let actions={},seq=0
 function btn(label,fn,cls='',title=''){
@@ -318,14 +309,14 @@ window.onscroll=()=>{if(!chapter)return;clearTimeout(scrollTimer);scrollTimer=se
 document.addEventListener('visibilitychange',()=>{if(document.hidden)record()})
 function play(sec){
  let v=videoID(chapter.url),t=Math.floor(sec||0)
- $('#video').innerHTML=`<iframe allowfullscreen allow="autoplay" src="https://www.youtube-nocookie.com/embed/${v}?start=${t}&autoplay=1"></iframe><div class="row"><a target="_blank" rel="noopener" href="https://youtu.be/${v}?t=${t}">在 YouTube 打开 ↗</a>${btn('关闭视频',()=>$('#video').innerHTML='')}</div>`
+ $('#video').innerHTML=`<iframe allowfullscreen allow="autoplay" src="https://www.youtube-nocookie.com/embed/${v}?start=${t}&autoplay=1"></iframe><div class="row"><a target="_blank" rel="noopener" href="https://youtu.be/${v}?t=${t}">在 YouTube 打开 ${icon('external')}</a>${btn('关闭视频',()=>$('#video').innerHTML='')}</div>`
  window.scrollTo(0,0)
 }
 const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
 function reader(){
  let p=db.prefs,list=chapters(course),next=list[list.indexOf(chapter)+1]
  return `<div class="reader" style="--size:${p.size}px;--line:${p.line};--gap:${p.gap}px"><div class="row sticky controls">${back('目录',()=>go(tabs[0],course))}<div class="tools">${ib('list','跳转章节',()=>modal('课程目录',toc(false)))}${ib('search','搜索本章',()=>search(true))}${btn('Aa',()=>settings(true),'ib')}</div></div>
- <div class="row"><small>${esc(course.name)}</small>${chapter.url?btn('▷ 播放视频',()=>play(0),'blue'):''}</div><h1>${esc(chapter.title)}</h1><div id="video"></div><div class="strip">${['中文','对照','英文'].map(t=>btn(t,()=>{record();p.lang=t;save();render()},t===p.lang?'selected':'pill')).join('')}${btn(p.raw?'原始字幕':'语义段落',()=>{record();p.raw=!p.raw;save();render()},'blue')}</div>
+ <div class="row"><small>${esc(course.name)}</small>${chapter.url?btn(icon('play')+'播放视频',()=>play(0),'blue'):''}</div><h1>${esc(chapter.title)}</h1><div id="video"></div><div class="strip">${['中文','对照','英文'].map(t=>btn(t,()=>{record();p.lang=t;save();render()},t===p.lang?'selected':'pill')).join('')}${btn(p.raw?'原始字幕':'语义段落',()=>{record();p.raw=!p.raw;save();render()},'blue')}</div>
  ${groups(rows(chapter),p.raw).map(g=>{
  let r=g[0],ids=g.map(x=>x.id),has=k=>db[k].some(x=>ids.includes(x.row))
  function line(k){
@@ -505,7 +496,7 @@ async function deviceCheck(){
  }))
  await check('离线服务已激活',async()=>!!(await Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(r,10000))]))?.active)
  await check('课程页与阅读器缓存完整',async()=>{
-  const files=['./','./app.js','./model.js','./style.css','./icon192.png']
+  const files=['./','./app.js','./model.js','./icons.js','./style.css','./icon192.png']
   return (await Promise.all(files.map(f=>caches.match(f)))).every(r=>r?.ok)
  })
 }

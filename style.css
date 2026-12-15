@@ -16,7 +16,7 @@ svg{flex:none}
 .brand{font-size:21px;font-weight:700}.brand img{border-radius:9px}
 nav{position:absolute;left:50%;transform:translateX(-50%);gap:28px;color:var(--muted)}
 nav button{padding:0 12px}
-.active,.blue,a{color:var(--blue)}.active{font-weight:600}.active svg:has(path[d^="M6 4"]){fill:currentColor}
+.active,.blue,a{color:var(--blue)}.active{font-weight:600}.actions .active{background:var(--pale)}
 .ib{width:40px;border-radius:50%}.ib svg{width:23px;height:23px}
 h1,h2,h3,p{margin:0}h2{font-size:25px;letter-spacing:-.65px}h1{font-size:32px;line-height:1.32;margin:11px 0}h3{font-size:18px;margin:24px 0 8px}
 small,p,.meta{color:var(--muted);font-size:14px;font-weight:400}p{margin:14px 0}h2 small{font-size:18px;margin-left:5px}
@@ -55,7 +55,7 @@ textarea{height:96px;resize:vertical}.sample{width:21%;padding:4px;border-radius
 aside:not(:empty){position:fixed;bottom:110px;left:50%;transform:translateX(-50%);background:#222;color:white;border-radius:12px;padding:12px;z-index:5}
 .reading header{display:none}.reading main{padding-top:0;max-width:710px}.controls{padding:calc(10px + env(safe-area-inset-top)) 0 10px;margin-bottom:30px}
 article{font-size:var(--size);line-height:var(--line);padding:var(--gap) 0 4px;border-bottom:1px solid var(--border);scroll-margin-top:100px}
-.english{font-family:Georgia,serif;color:var(--muted);margin-top:8px}.actions{color:var(--muted);font-size:13px;margin-top:8px}.actions svg{width:18px}
+.english{font-family:Georgia,serif;color:var(--muted);margin-top:8px}.actions{color:var(--muted);font-size:13px;margin-top:8px}.actions svg{width:21px;height:21px}
 mark{background:#ffe492;color:#292105}iframe{width:100%;aspect-ratio:16/9;border:0}
 @media(max-width:850px){.grid:not(.vertical){grid-template-columns:repeat(2,minmax(0,1fr))}nav{gap:0}.brand{font-size:18px}}
 @media(max-width:680px){
@@ -129,7 +129,7 @@ aside:has(.editTerm){display:flex;align-items:center;gap:14px;white-space:nowrap
 .primary:active,.newCourse:active{transform:translateY(3px);box-shadow:none;opacity:1}
 .brand,h2{font-weight:800}
 nav .active{background:var(--pale);border-radius:22px}
-nav .active svg{stroke-width:2.3}
+#video a{display:inline-flex;align-items:center;gap:4px}
 h2 small{font-weight:600;color:var(--blue)}
 input{accent-color:#693ef5}
 ::selection{background:#ffdc73;color:#211733}
