@@ -194,10 +194,10 @@ function art(n){
  if(typeof n==='string')return `<img class="cover" src="${esc(n)}" alt="">`
  const loop=(m,f)=>Array.from({length:m},(_,i)=>f(i)).join('')
  let design=[
- loop(14,i=>`<path transform="rotate(${i*25.714})" d="M-8 4L-5 -${50+i%3*5}L5 -${54+i%4*3}L9 3Z" fill="#fff5df"/>`),
- loop(42,i=>`<ellipse transform="rotate(${i*4.286})" rx="68" ry="31" stroke="white" stroke-width="1.05"/>`),
- loop(4,i=>`<path transform="translate(0 ${28-i*19})" d="M-64 0L0 -30L64 0L0 31Z" fill="${['#136960','#228b79','#62b9a0','#e5fff0'][i]}" stroke="#e8fff8" stroke-width="1.5"/>`),
- loop(31,i=>`<path stroke="#fff" stroke-width="1.35" d="M-100 ${i-7} Q-60 ${-112+i*5} 0 ${i-16} T100 ${i-24}"/>`)
+ loop(14,i=>`<path transform="rotate(${i*25.714})" d="M-8 4L-5 -${50+i%3*5}L5 -${54+i%4*3}L9 3Z" fill="#fff7dd"/>`),
+ loop(42,i=>`<ellipse transform="rotate(${i*4.286})" rx="68" ry="31" stroke="#4123bf" stroke-width="1.05"/>`),
+ loop(4,i=>`<path transform="translate(0 ${28-i*19})" d="M-64 0L0 -30L64 0L0 31Z" fill="${['#261939','#603ef7','#ae99ff','#fff6dc'][i]}" stroke="#241941" stroke-width="1.5"/>`),
+ loop(31,i=>`<path stroke="#fff4c8" stroke-width="1.35" d="M-100 ${i-7} Q-60 ${-112+i*5} 0 ${i-16} T100 ${i-24}"/>`)
  ][n]
  return `<div class="cover c${n}"><svg viewBox="-140 -85 280 170" fill="none">${design}</svg></div>`
 }
@@ -205,8 +205,8 @@ function home(){
  let last=[...db.progress].sort((a,b)=>b.at-a.at)[0],h=find(db.chapters,last?.chapter),c=h&&parent(h)
  let cats=['全部',...new Set(db.courses.map(x=>x.cat).filter(x=>x!=='全部'))]
  if(!cats.includes(category))category='全部'
- return (c?`<h2>继续学习</h2><section class="hero"><div class="eyebrow">${icon('book')}${esc(c.name)}</div><h1>${esc(h.title)}</h1><div class="stat">第 ${chapters(c).indexOf(h)+1} 章 · 共 ${chapters(c).length} 章 ${meter(pct(c))}${pct(c)}%</div>${btn(icon('book')+'继续阅读',()=>go(tabs[0],c,h),'primary')}</section>`:'')+
- `<div class="row"><h2>我的课程 <small>${db.courses.length}</small></h2>${btn(icon('plus')+'新建课程',()=>editCourse(),'blue')}</div><div class="row filters"><div class="strip">${cats.map(t=>btn(esc(t),()=>{category=t;render()},category===t?'selected':'pill')).join('')}</div>${ib(layout?'grid':'list','切换视图',()=>{layout=!layout;render()})}</div><div class="grid ${layout?'vertical':''}">${db.courses.filter(c=>category==='全部'||c.cat===category).map(c=>btn(art(c.cover)+`<div class="caption"><strong>${esc(c.name)}</strong><div class="row meta">${chapters(c).length} 章 <span>${pct(c)?pct(c)+'%':'未开始'}</span></div>${meter(pct(c))}</div>`,()=>go(tabs[0],c),'card')).join('')||'<p>新建课程，导入你的第一份字幕。</p>'}</div>`
+ return (c?`<h2>继续学习</h2><section class="hero"><div class="keyArt" aria-hidden="true"><i class="letter">A</i><i class="han">文</i><i class="smile"><b></b></i><i class="burst">✳</i><i class="spark">✦</i></div><div class="eyebrow">${icon('book')}${esc(c.name)}</div><h1>${esc(h.title)}</h1><div class="stat">第 ${chapters(c).indexOf(h)+1} 章 · 共 ${chapters(c).length} 章 ${meter(pct(c))}${pct(c)}%</div>${btn(icon('book')+'继续阅读',()=>go(tabs[0],c,h),'primary')}</section>`:'')+
+ `<div class="row"><h2>我的课程 <small>${db.courses.length}</small></h2>${btn(icon('plus')+'新建课程',()=>editCourse(),'newCourse')}</div><div class="row filters"><div class="strip">${cats.map(t=>btn(esc(t),()=>{category=t;render()},category===t?'selected':'pill')).join('')}</div>${ib(layout?'grid':'list','切换视图',()=>{layout=!layout;render()})}</div><div class="grid ${layout?'vertical':''}">${db.courses.filter(c=>category==='全部'||c.cat===category).map(c=>btn(art(c.cover)+`<div class="caption"><strong>${esc(c.name)}</strong><div class="row meta">${chapters(c).length} 章 <span>${pct(c)?pct(c)+'%':'未开始'}</span></div>${meter(pct(c))}</div>`,()=>go(tabs[0],c),'card')).join('')||'<p>新建课程，导入你的第一份字幕。</p>'}</div>`
 }
 function editCourse(c){
  modal(c?'编辑课程':'新建课程',field('name','课程名称',c?.name)+field('cat','分类',c?.cat,'text','list="cats" placeholder="未分类"')+`<datalist id="cats">${[...new Set(db.courses.map(x=>x.cat))].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`+field('desc','课程简介',c?.desc,'area')+field('cover','自定义封面','', 'file','accept="image/*"')+`<div class="strip">${[0,1,2,3].map(n=>btn(art(n),()=>{cover=n;$('#cover').value='';show()},'sample')).join('')}</div>`+saveBtn(async()=>{
@@ -505,7 +505,7 @@ async function deviceCheck(){
  }))
  await check('离线服务已激活',async()=>!!(await Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(r,10000))]))?.active)
  await check('课程页与阅读器缓存完整',async()=>{
-  const files=['./','./app.js','./model.js','./style.css','./mountain.jpg']
+  const files=['./','./app.js','./model.js','./style.css','./icon192.png']
   return (await Promise.all(files.map(f=>caches.match(f)))).every(r=>r?.ok)
  })
 }
