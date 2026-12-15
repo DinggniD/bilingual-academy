@@ -237,12 +237,18 @@ const back=(label,f)=>btn(icon('back')+esc(label),f,'blue')
 function detail(){
  return `<div class="row">${back('课程库',()=>go(tabs[0]))}${btn(icon('edit')+'编辑课程',()=>editCourse(course),'blue')}</div><div class="intro">${art(course.cover)}<div><h1>${esc(course.name)}</h1><p>${esc(course.cat)} · 已完成 ${pct(course)}%</p>${esc(course.desc)}</div></div><div class="row"><h2>课程目录</h2>${btn(icon('plus')+'添加章节',()=>editChapter(),'blue')}</div>${toc(true)}`
 }
+function chapterIntro(h,compact=false){
+ if(!h.intro)return ''
+ return compact
+  ? `<span class="chapterPreview">${esc(h.intro)}</span>`
+  : `<p class="chapterIntro">${esc(h.intro)}</p>`
+}
 function toc(edit){
  let prev=[]
  return chapters(course).map((h,i)=>{
   let dirs=h.path.split('/').filter(Boolean),prefix='',same=true
   dirs.forEach((d,k)=>{same=same&&prev[k]===d;if(!same)prefix+=`<h3 style="padding-left:${Math.min(k,5)*12}px">${esc(d)}</h3>`});prev=dirs
-  return prefix+`<div class="row item" style="padding-left:${Math.min(dirs.length,5)*12}px">${btn(`<small>${i+1}</small>${esc(h.title)}`,()=>go(tabs[0],course,h),chapter===h?'active grow':'grow')}<small>${Math.round((progress(h)?.fraction||0)*100)}%</small>${edit?ib('edit','编辑章节与排序',()=>editChapter(h)):''}</div>`
+  return prefix+`<div class="row item" style="padding-left:${Math.min(dirs.length,5)*12}px">${btn(`<small>${i+1}</small><span class="chapterLabel">${esc(h.title)}${chapterIntro(h,true)}</span>`,()=>go(tabs[0],course,h),chapter===h?'active grow':'grow')}<small>${Math.round((progress(h)?.fraction||0)*100)}%</small>${edit?ib('edit','编辑章节与排序',()=>editChapter(h)):''}</div>`
  }).join('')||'<p>添加章节并导入英文或中文字幕。</p>'
 }
 function videoID(s){
@@ -252,20 +258,27 @@ function videoID(s){
 }
 function editChapter(h){
  let list=chapters(course),source=db.sources.find(x=>x.chapter===h?.id)
- modal(h?'编辑章节':'添加章节',field('title','章节名称',h?.title)+field('path','多级目录',h?.path,'text','placeholder="第一单元 / 入门"')+field('pos','章节顺序',h?list.indexOf(h)+1:list.length+1,'number','min="1"')+field('url','YouTube 链接（可选）',h?.url)+
+ modal(h?'编辑章节':'添加章节',field('title','章节名称',h?.title)+
+ field('intro','章节简介（可选）',h?.intro,'area','placeholder="简要介绍本章内容和学习重点"')+
+ field('path','多级目录',h?.path,'text','placeholder="第一单元 / 入门"')+field('pos','章节顺序',h?list.indexOf(h)+1:list.length+1,'number','min="1"')+field('url','YouTube 链接（可选）',h?.url)+
  ['en','zh'].map(k=>field(k+'file',(k==='en'?'英文':'中文')+'字幕 · SRT / VTT / TXT','','file','accept=".srt,.vtt,.txt,text/plain,text/vtt"')+field(k,'或粘贴原文',source?.[k],'area')).join('')+
  saveBtn(()=>{
   let title=need('title'),url=val('url'),path=val('path').split('/').map(x=>x.trim()).filter(Boolean).join('/'),pos=Math.max(0,parseInt(val('pos'))-1||0)
   videoID(url)
-  let en=val('en'),zh=val('zh'),changed=!h||en!==source.en||zh!==source.zh
-  let data=changed?align(en,zh):structuredClone(rows(h))
+  let en=val('en'),zh=val('zh'),changed=!h||['en','zh'].some(k=>val(k)!==source[k].replace(/\r\n?/g,'\n').trim())
+  let data=changed?align(en,zh):rows(h)
   if(!data.length)throw Error('请至少导入一种语言的字幕')
-  let ch={id:h?.id||id(),course:course.id,title,url,path}
+  const ch={...h,id:h?.id||id(),course:course.id,title,url,path}
+  const intro=val('intro')
+  if(intro)ch.intro=intro
+  else delete ch.intro
   function commit(data){
    if(h&&changed&&!confirm('替换原文会清除本章旧校正、笔记、标记与进度。建议先备份。继续吗？'))return
-   if(changed)for(let k of ['notes','marks','stars','progress'])db[k]=db[k].filter(x=>x.chapter!==ch.id)
-   db.sources=db.sources.filter(x=>x.chapter!==ch.id).concat({chapter:ch.id,en,zh})
-   db.rows=db.rows.filter(x=>x.chapter!==ch.id).concat(data.map(x=>({...x,chapter:ch.id})))
+   if(changed){
+    for(let k of ['notes','marks','stars','progress'])db[k]=db[k].filter(x=>x.chapter!==ch.id)
+    db.sources=db.sources.filter(x=>x.chapter!==ch.id).concat({chapter:ch.id,en,zh})
+    db.rows=db.rows.filter(x=>x.chapter!==ch.id).concat(data.map(x=>({...x,chapter:ch.id})))
+   }
    list=list.filter(x=>x!==h);list.splice(pos,0,ch);db.chapters=db.chapters.filter(x=>x.course!==course.id).concat(list)
    save();go(tabs[0],course)
   }
@@ -324,7 +337,7 @@ const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
 function reader(){
  let p=db.prefs,list=chapters(course),next=list[list.indexOf(chapter)+1]
  return `<div class="reader" style="--size:${p.size}px;--line:${p.line};--gap:${p.gap}px"><div class="row sticky controls">${back('目录',()=>go(tabs[0],course))}<div class="tools">${ib('list','跳转章节',()=>modal('课程目录',toc(false)))}${ib('search','搜索本章',()=>search(true))}${btn('Aa',()=>settings(true),'ib')}</div></div>
- <div class="row"><small>${esc(course.name)}</small>${chapter.url?btn(icon('play')+'播放视频',()=>play(0),'blue'):''}</div><h1>${esc(chapter.title)}</h1><div id="video"></div><div class="strip">${['中文','对照','英文'].map(t=>btn(t,()=>{record();p.lang=t;save();render()},t===p.lang?'selected':'pill')).join('')}${btn(p.raw?'原始字幕':'语义段落',()=>{record();p.raw=!p.raw;save();render()},'blue')}</div>
+ <div class="row"><small>${esc(course.name)}</small>${chapter.url?btn(icon('play')+'播放视频',()=>play(0),'blue'):''}</div><h1>${esc(chapter.title)}</h1>${chapterIntro(chapter)}<div id="video"></div><div class="strip">${['中文','对照','英文'].map(t=>btn(t,()=>{record();p.lang=t;save();render()},t===p.lang?'selected':'pill')).join('')}${btn(p.raw?'原始字幕':'语义段落',()=>{record();p.raw=!p.raw;save();render()},'blue')}</div>
  ${groups(rows(chapter),p.raw).map(g=>{
  let r=g[0],ids=g.map(x=>x.id),has=k=>db[k].some(x=>ids.includes(x.row))
  function line(k){
@@ -427,7 +440,7 @@ function search(local=false){
  input.oninput=()=>{
   query=input.value
   let q=query.trim().toLowerCase(),matches=(...v)=>v.join(' ').toLowerCase().includes(q)
-  $('#hits').innerHTML=!q?'':((local?'':db.courses.filter(c=>matches(c.name,c.desc,c.cat)).map(c=>btn(esc(c.name),()=>go(tabs[0],c),'result')).join('')+db.terms.filter(t=>matches(t.zh,t.en,t.def)).map(t=>btn(esc(termName(t)),()=>term(t),'result')).join('')+db.chapters.filter(h=>matches(h.title,h.path)).map(h=>btn(esc(h.title),()=>go(tabs[0],parent(h),h),'result')).join(''))+
+  $('#hits').innerHTML=!q?'':((local?'':db.courses.filter(c=>matches(c.name,c.desc,c.cat)).map(c=>btn(esc(c.name),()=>go(tabs[0],c),'result')).join('')+db.terms.filter(t=>matches(t.zh,t.en,t.def)).map(t=>btn(esc(termName(t)),()=>term(t),'result')).join('')+db.chapters.filter(h=>matches(h.title,h.path,h.intro)).map(h=>btn(esc(h.title),()=>go(tabs[0],parent(h),h),'result')).join(''))+
   db.rows.filter(r=>(!local||r.chapter===chapter.id)&&matches(r.zh,r.en,...db.notes.filter(n=>n.row===r.id).map(n=>n.text))).map(r=>hit(r,esc(r.zh)+'<br>'+esc(r.en)+'<br>'+esc(db.notes.find(n=>n.row===r.id)?.text))).join('')||'<p>没有匹配结果</p>')
  }
  input.focus();input.oninput()
@@ -467,7 +480,7 @@ function validate(d){
  d.rows.forEach(r=>check(r.start===null||Number.isFinite(r.start)))
  d.marks.forEach(m=>check(['zh','en'].includes(m.lang)&&typeof m.text==='string'))
  d.courses.forEach(c=>check(c.name&&((Number.isInteger(c.cover)&&c.cover>=0&&c.cover<coverNames.length)||/^data:image\/jpeg;base64,/.test(c.cover))))
- d.chapters.forEach(h=>{check(find(d.courses,h.course)&&typeof h.path==='string'&&h.title&&d.sources.some(s=>s.chapter===h.id)&&d.rows.some(r=>r.chapter===h.id));videoID(h.url)})
+ d.chapters.forEach(h=>{check(find(d.courses,h.course)&&typeof h.path==='string'&&(h.intro==null||typeof h.intro==='string')&&h.title&&d.sources.some(s=>s.chapter===h.id)&&d.rows.some(r=>r.chapter===h.id));videoID(h.url)})
  for(let k of ['sources','rows','notes','stars','marks','progress'])for(let x of d[k]){
   check(find(d.chapters,x.chapter))
   if(['rows','sources'].includes(k))check(typeof x.en==='string'&&typeof x.zh==='string')
