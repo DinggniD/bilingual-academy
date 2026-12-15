@@ -34,11 +34,28 @@ small,p,.meta{color:var(--muted);font-size:14px;font-weight:400}p{margin:14px 0}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px 24px}
 .card,.result{display:block;text-align:left;min-width:0}
 .cover{width:100%;aspect-ratio:280/170;border-radius:15px;overflow:hidden;display:block;object-fit:cover}
-.cover svg{width:100%;height:100%}
-.c0{background:#ff605b}
-.c1{background:#c5b7ff}
-.c2{background:#ffcb48}
-.c3{background:#5e3bef}
+.illustrated {
+ background-image:url("./covers.jpg");
+ background-size:202.5% 405%;
+ background-repeat:no-repeat;
+ background-color:var(--soft);
+}
+.coverPicker{border:0;padding:0;margin:0;min-width:0}
+.coverPicker legend{padding:0;margin-bottom:9px;font-size:14px}
+.coverChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.sample{position:relative;border-radius:10px}
+.sample .cover{border-radius:inherit}
+.sample[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:2px}
+.sample[aria-pressed=true]::after{
+ content:"✓";position:absolute;right:4px;bottom:4px;
+ display:grid;place-items:center;width:18px;height:18px;
+ background:#5630dd;color:white;border-radius:50%;
+ font-weight:bold;font-size:12px;box-shadow:0 0 0 1.5px white;
+}
+@media(max-width:430px){
+ .coverChoices{gap:8px}
+ .sample[aria-pressed=true]::after{width:15px;height:15px;font-size:11px}
+}
 .caption{padding:14px 2px 0}.caption strong{font-size:18px;font-weight:600}.meta{margin:6px 0 11px;font-size:13px}
 .vertical{grid-template-columns:1fr}.vertical .card,.intro{display:flex;gap:24px;justify-content:flex-start}.vertical .cover,.intro .cover{width:24%;max-width:240px;flex:none}.vertical .caption{flex:1;padding:0}
 .intro{margin:28px 0 40px;align-items:center}.item,.result{border-bottom:1px solid var(--border);padding:12px 0}.grow{flex:1;justify-content:flex-start;text-align:left}.grow small{width:26px}
@@ -50,7 +67,7 @@ body:has(dialog[open]){overflow:hidden}
 .sticky{position:sticky;top:0;background:var(--bg);z-index:1;border-bottom:1px solid var(--border)}
 label{display:block;margin:12px 0;font-size:14px;min-width:0}
 input,textarea{font:inherit;font-size:16px;display:block;margin:6px 0 15px;padding:11px;border:1px solid var(--border);border-radius:11px;background:var(--soft);color:inherit;width:100%}
-textarea{height:96px;resize:vertical}.sample{width:21%;padding:4px;border-radius:12px}.sample .cover{border-radius:8px}.chosen{box-shadow:inset 0 0 0 2px var(--blue)}
+textarea{height:96px;resize:vertical}
 .wide{width:100%;margin:16px 0}.danger{color:#c23a40}
 aside:not(:empty){position:fixed;bottom:110px;left:50%;transform:translateX(-50%);background:#222;color:white;border-radius:12px;padding:12px;z-index:5}
 .reading header{display:none}.reading main{padding-top:0;max-width:710px}.controls{padding:calc(10px + env(safe-area-inset-top)) 0 10px;margin-bottom:30px}
