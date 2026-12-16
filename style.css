@@ -187,3 +187,25 @@ input{accent-color:#693ef5}
  margin:12px 0 22px;padding-left:14px;border-left:3px solid var(--blue);
  white-space:pre-wrap;font-size:max(16px,calc(var(--size) * .88));line-height:var(--line);
 }
+
+/* Chapter glossary */
+#lessonPayload{display:none}
+.guideImport{background:var(--soft);border-radius:14px;padding:12px 15px;margin-bottom:18px}
+.guideImport label{margin:0;font-weight:600}
+.guideImport input{padding:6px 0;border:0;font-size:14px;margin:4px 0}
+#guideStatus{color:var(--muted);font-size:13px}
+.guideLink{color:var(--blue);font-size:15px;min-height:36px;margin:0 0 16px;gap:7px}
+.guideLink svg{width:19px;height:19px}
+button.conceptLink{
+ display:inline;min-height:0;text-align:inherit;font:inherit;vertical-align:baseline;
+ text-decoration:underline dotted var(--blue);text-underline-offset:.22em;
+ text-decoration-thickness:.09em;user-select:text;-webkit-user-select:text;
+ color:inherit;background:none;white-space:normal;overflow-wrap:anywhere
+}
+button.conceptLink:hover,button.conceptLink:focus-visible{background:var(--pale);opacity:1}
+.concept strong{display:block;font:600 25px/1.25 Georgia,serif}
+.concept b{display:block;font-size:18px;color:var(--blue);margin:6px 0}
+.concept p{font-size:16px;line-height:1.75;color:inherit}
+.excerpt{border-left:3px solid var(--blue);padding-left:15px;margin:22px 0}
+.excerpt p{margin:7px 0;font-size:15px}
+.excerpt .english{color:var(--muted)}

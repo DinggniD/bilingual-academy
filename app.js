@@ -1,5 +1,7 @@
 import {icon} from './icons.js'
 import {snapshot,prepare,exchange} from './sync.js'
+import {checkLesson,checkGuide,cues} from './lesson.js'
+import {glossaryMatcher,annotated} from './glossary.js'
 import {id,align,groups,initial} from './model.js'
 const $=s=>document.querySelector(s),main=$('main'),dlg=$('dialog'),header=$('header')
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -257,8 +259,12 @@ function videoID(s){
  throw Error('请检查 YouTube 链接')
 }
 function editChapter(h){
+ let glossary=h?.glossary||[],linkedSource=null
  let list=chapters(course),source=db.sources.find(x=>x.chapter===h?.id)
- modal(h?'编辑章节':'添加章节',field('title','章节名称',h?.title)+
+ modal(h?'编辑章节':'添加章节',
+ '<div class="guideImport">'+field('guideFile',h?'补充简介与术语 · 选择同章精译 JSON':'导入精译稿 · JSON（可选）','','file','accept=".json,application/json"')+
+ '<div id="guideStatus" role="status"></div><textarea hidden id="lessonPayload"></textarea></div>'+
+ field('title','章节名称',h?.title)+
  field('intro','章节简介（可选）',h?.intro,'area','placeholder="简要介绍本章内容和学习重点"')+
  field('path','多级目录',h?.path,'text','placeholder="第一单元 / 入门"')+field('pos','章节顺序',h?list.indexOf(h)+1:list.length+1,'number','min="1"')+field('url','YouTube 链接（可选）',h?.url)+
  ['en','zh'].map(k=>field(k+'file',(k==='en'?'英文':'中文')+'字幕 · SRT / VTT / TXT','','file','accept=".srt,.vtt,.txt,text/plain,text/vtt"')+field(k,'或粘贴原文',source?.[k],'area')).join('')+
@@ -269,6 +275,12 @@ function editChapter(h){
   let data=changed?align(en,zh):rows(h)
   if(!data.length)throw Error('请至少导入一种语言的字幕')
   const ch={...h,id:h?.id||id(),course:course.id,title,url,path}
+  if(linkedSource&&(en!==linkedSource.en||zh!==linkedSource.zh))
+   throw Error('导入后字幕原文有变动。请重新选择精译稿，或在预览中校正字幕。')
+  if(glossary.length&&(!changed||linkedSource)){
+   checkGuide({glossary},data.length)
+   ch.glossary=glossary
+  }else delete ch.glossary
   const intro=val('intro')
   if(intro)ch.intro=intro
   else delete ch.intro
@@ -285,6 +297,48 @@ function editChapter(h){
   if(changed)correct(data,commit)
   else commit(data)
  },'保存或预览字幕')+(h?btn('校正现有字幕',()=>correct(structuredClone(rows(h)),data=>{db.rows=db.rows.filter(x=>x.chapter!==h.id).concat(data);save();render()}),'blue wide')+btn('删除章节',()=>remove(course,h),'danger wide'):''))
+ const status=$('#guideStatus'),payload=$('#lessonPayload'),input=$('#guideFile')
+ function describe(){
+  status.textContent=glossary.length?'本章有 '+glossary.length+' 个术语，阅读时点虚线词语查看。':
+   h?'只补充学习资料，保留字幕、笔记和进度。':'也可以在下方手动填写或上传字幕。'
+ }
+ describe()
+ function loadLesson(item){
+  checkLesson(item)
+  if(h){
+   if(!item.intro&&!item.glossary?.length)throw Error('这份文件没有章节简介或术语。')
+   const original=cues(source.en),incoming=cues(item.en)
+   if(original.length!==incoming.length||original.some((r,i)=>r.start!==incoming[i].start||r.end!==incoming[i].end||r.text!==incoming[i].text))
+    throw Error('英文内容或时间轴与本章不符，请选择对应章节的精译稿。')
+   if(['en','zh'].some(k=>val(k)!==source[k].replace(/\r\n?/g,'\n').trim()))
+    throw Error('请先处理未保存的字幕修改，再补充学习资料。')
+   if((item.intro&&val('intro')&&item.intro!==val('intro')||item.glossary?.length&&glossary.length)&&
+      !confirm('要更新本章已有的简介或课程术语吗？个人术语、笔记和字幕不受影响。'))return
+  }else{
+   if(['title','url','en','zh','intro'].some(val)&&!confirm('用精译稿替换表单中的标题、链接、简介和字幕？'))return
+   for(const k of ['title','url','en','zh'])$('#'+k).value=item[k]
+  }
+  if(!h||item.intro)$('#intro').value=item.intro||''
+  if(!h||item.glossary?.length)glossary=item.glossary||[]
+  linkedSource={en:val('en'),zh:val('zh')}
+  describe()
+  status.textContent='已读入精译稿。'+status.textContent
+ }
+ input.onchange=async()=>{
+  const file=input.files[0]
+  if(!file)return
+  try{
+   if(file.size>20*1024*1024)throw Error('文件过大，请拆分章节。')
+   const raw=await file.text()
+   if(input.isConnected&&input.files[0]===file)loadLesson(JSON.parse(raw))
+  }catch(err){alert(err instanceof SyntaxError?'请选择有效的精译 JSON。':err.message)}
+  finally{input.value=''}
+ }
+ payload.onchange=()=>{
+  try{loadLesson(JSON.parse(payload.value));payload.dataset.loaded='yes'}
+  catch(e){alert(e.message)}
+  finally{payload.value=''}
+ }
  for(let k of ['en','zh'])$('#'+k+'file').onchange=async e=>{
   let f=e.target.files[0];if(!f)return
   $('#'+k).value=await f.text()
@@ -334,16 +388,46 @@ function play(sec){
  window.scrollTo(0,0)
 }
 const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
+function personalTerm(t){
+ return db.terms.find(x=>normalized(x.en)===normalized(t.en)||(!x.en&&normalized(x.zh)===normalized(t.zh)))
+}
+function showGlossary(){
+ const data=rows(chapter)
+ modal('本章术语',chapter.glossary.map(t=>{
+  const r=data[t.cue-1]
+  return btn('<b>'+esc(termName(t))+'</b><small>'+(r?.start!=null?stamp(r.start)+' · ':'')+
+   (personalTerm(t)?'已加入术语库':'查看释义与原文')+'</small>',()=>showConcept(t,r,true),'result')
+ }).join(''))
+}
+function showConcept(t,row,fromList=false){
+ const saved=personalTerm(t)
+ const title=course.name+' · '+chapter.title+(row?.start!=null?' · '+stamp(row.start):'')
+ const source={title,en:row?.en||'',zh:row?.zh||''}
+ const collect=()=>{
+  if(!personalTerm(t)){
+   db.terms.unshift({id:id(),en:t.en,zh:t.zh,def:t.def,source})
+   save()
+  }
+  showConcept(t,row,fromList)
+ }
+ modal('课程术语','<div class="concept"><strong>'+esc(t.en)+'</strong><b>'+esc(t.zh)+'</b><p>'+esc(t.def)+'</p>'+
+  '<div class="excerpt"><small>'+esc(title)+'</small><p>'+esc(source.zh)+'</p><p class="english">'+esc(source.en)+'</p></div></div>'+
+  (saved?btn('已加入术语库 · 编辑',()=>term(saved),'blue wide'):saveBtn(collect,'加入我的术语库'))+
+  (fromList?btn('返回本章术语',showGlossary,'blue wide'):''))
+}
 function reader(){
+ const glossary=chapter.glossary||[]
+ const match={en:glossaryMatcher(glossary,'en'),zh:glossaryMatcher(glossary,'zh')}
  let p=db.prefs,list=chapters(course),next=list[list.indexOf(chapter)+1]
  return `<div class="reader" style="--size:${p.size}px;--line:${p.line};--gap:${p.gap}px"><div class="row sticky controls">${back('目录',()=>go(tabs[0],course))}<div class="tools">${ib('list','跳转章节',()=>modal('课程目录',toc(false)))}${ib('search','搜索本章',()=>search(true))}${btn('Aa',()=>settings(true),'ib')}</div></div>
- <div class="row"><small>${esc(course.name)}</small>${chapter.url?btn(icon('play')+'播放视频',()=>play(0),'blue'):''}</div><h1>${esc(chapter.title)}</h1>${chapterIntro(chapter)}<div id="video"></div><div class="strip">${['中文','对照','英文'].map(t=>btn(t,()=>{record();p.lang=t;save();render()},t===p.lang?'selected':'pill')).join('')}${btn(p.raw?'原始字幕':'语义段落',()=>{record();p.raw=!p.raw;save();render()},'blue')}</div>
+ <div class="row"><small>${esc(course.name)}</small>${chapter.url?btn(icon('play')+'播放视频',()=>play(0),'blue'):''}</div><h1>${esc(chapter.title)}</h1>${chapterIntro(chapter)}${glossary.length?btn(icon('book')+'本章术语 · '+glossary.length,showGlossary,'guideLink'):''}<div id="video"></div><div class="strip">${['中文','对照','英文'].map(t=>btn(t,()=>{record();p.lang=t;save();render()},t===p.lang?'selected':'pill')).join('')}${btn(p.raw?'原始字幕':'语义段落',()=>{record();p.raw=!p.raw;save();render()},'blue')}</div>
  ${groups(rows(chapter),p.raw).map(g=>{
  let r=g[0],ids=g.map(x=>x.id),has=k=>db[k].some(x=>ids.includes(x.row))
  function line(k){
   return g.map(x=>{
-   let text=esc(x[k]),m=db.marks.find(m=>m.row===x.id&&m.lang===k)
-   if(m&&x[k].includes(m.text))text=text.replace(esc(m.text),s=>'<mark>'+s+'</mark>')
+   const m=db.marks.find(m=>m.row===x.id&&m.lang===k)
+   const text=annotated(x[k],m?.text,match[k](x[k]),esc,(label,t)=>
+    btn(label,()=>{if(!selectedText())showConcept(t,x)},'conceptLink','查看术语释义'))
    return `<span data-row="${x.id}" data-lang="${k}">${text}</span>`
   }).join(k==='en'?' ':'')
  }
@@ -475,6 +559,7 @@ function validate(d){
   check(new Set(list.map(x=>x.id)).size===list.length)
   list.forEach(x=>check(typeof x.id==='string'&&/^[a-z0-9-]{36}$/.test(x.id)))
  }
+ for(const h of d.chapters)if(h.glossary!==undefined)checkGuide(h,d.rows.filter(r=>r.chapter===h.id).length)
  d.terms.forEach(t=>check(typeof t.en==='string'&&typeof t.zh==='string'))
  d.progress.forEach(p=>check(Number.isFinite(p.at)&&Number.isFinite(p.fraction)&&p.fraction>=0&&p.fraction<=1))
  d.rows.forEach(r=>check(r.start===null||Number.isFinite(r.start)))
@@ -487,6 +572,7 @@ function validate(d){
   else {check(find(d.rows,x.row)?.chapter===x.chapter);if(x.ids){check(x.ids.length>0);x.ids.forEach(i=>check(find(d.rows,i)?.chapter===x.chapter))}}
  }
 }
+document.documentElement.dataset.lessonImport='1'
 start()
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('离线缓存失败，请联网刷新'))
 
