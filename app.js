@@ -170,7 +170,7 @@ function go(v,c,h,row){
 }
 function render(){
  clearSelectionBar();dlg.close();actions={};document.documentElement.dataset.theme=db.prefs.theme
- header.innerHTML=`<div class="bar">${btn('<img src="./icon192.png" width="34" alt="">双语学堂',()=>go(tabs[0]),'brand')}<nav>${tabs.map((t,i)=>btn(icon(['library','star','book'][i])+t,()=>go(t),view===t||i===0&&course?'active':'')).join('')}</nav><div class="tools">${ib('cloud','云同步',syncPanel,'cloud')}${ib('search','搜索',()=>search())}${ib('settings','设置与备份',settings)}</div></div>`
+ header.innerHTML=`<div class="bar">${btn('<img src="./icon192.png?v=12" width="34" alt="">ETC',()=>go(tabs[0]),'brand')}<nav>${tabs.map((t,i)=>btn(icon(['library','star','book'][i])+t,()=>go(t),view===t||i===0&&course?'active':'')).join('')}</nav><div class="tools">${ib('cloud','云同步',syncPanel,'cloud')}${ib('search','搜索',()=>search())}${ib('settings','设置与备份',settings)}</div></div>`
  document.body.classList.toggle('reading',!!chapter)
  main.innerHTML=chapter?reader():course?detail():view===tabs[0]?home():knowledge()
  status();window.scrollTo(0,0)
@@ -629,7 +629,7 @@ function settings(read=false){
 }
 function backup(data=db){
  let a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='双语学堂-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='ETC-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
 function validate(d){
  function check(x){if(!x)throw Error()}
@@ -697,7 +697,7 @@ async function deviceCheck(){
  }))
  await check('离线服务已激活',async()=>!!(await Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(r,10000))]))?.active)
  await check('课程页与阅读器缓存完整',async()=>{
-  const files=['./','./covers.jpg','./app.js','./model.js','./icons.js','./style.css','./icon192.png']
+  const files=['./','./covers.jpg','./app.js','./model.js','./icons.js','./style.css','./icon192.png?v=12']
   return (await Promise.all(files.map(f=>caches.match(f)))).every(r=>r?.ok)
  })
 }
