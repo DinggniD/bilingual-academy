@@ -2,7 +2,7 @@
 import {initial,id} from './model.js'
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 const tables=['courses','chapters','sources','rows','notes','stars','marks','progress','terms']
-const key=(t,x)=>t==='progress'||t==='sources'?x.chapter:t==='marks'?x.row+x.lang:t==='stars'?x.row:x.id
+const key=(t,x)=>t==='progress'||t==='sources'?x.chapter:t==='marks'?JSON.stringify([x.row,x.lang,x.start??null,x.text]):t==='stars'?x.row:x.id
 const index=(db,t)=>new Map((db?.[t]||[]).map(x=>[key(t,x),x]))
 export function snapshot(db){
  const data={version:1}
