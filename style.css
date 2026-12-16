@@ -216,7 +216,16 @@ button.conceptLink:hover,button.conceptLink:focus-visible{background:var(--pale)
 article [data-row],article mark{-webkit-user-select:text;user-select:text}
 article button.conceptLink{color:var(--blue);text-decoration-line:underline;text-decoration-style:dotted}
 
-.intro .summaryWindow{max-height:min(10rem,30vh)}
+/* Hide covers even when an older detail template is still open. */
+.intro .cover{display:none}
+.intro .summaryWindow{max-height:none;padding:10px 14px;overflow:visible}
+.courseDescription{
+ max-height:10.2em;
+ max-height:6lh;
+ overflow-y:auto;
+ scrollbar-width:thin;
+ scrollbar-color:var(--blue) transparent;
+}
 .summaryWindow{
  max-height:min(8rem,24vh);overflow-y:auto;white-space:pre-wrap;
  padding:10px 14px;border-radius:12px;background:var(--soft);

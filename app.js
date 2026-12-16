@@ -238,7 +238,7 @@ function remove(c,h){
 }
 const back=(label,f)=>btn(icon('back')+esc(label),f,'blue')
 function detail(){
- return `<div class="row">${back('课程库',()=>go(tabs[0]))}${btn(icon('edit')+'编辑课程',()=>editCourse(course),'blue')}</div><div class="intro"><h1>${esc(course.name)}</h1><p>${esc(course.cat)} · 已完成 ${pct(course)}%</p>${course.desc?`<div class="summaryWindow" tabindex="0" aria-label="课程简介">${esc(course.desc)}</div>`:''}</div><div class="row"><h2>课程目录</h2>${btn(icon('plus')+'添加章节',()=>editChapter(),'blue')}</div>${toc(true)}`
+ return `<div class="row">${back('课程库',()=>go(tabs[0]))}${btn(icon('edit')+'编辑课程',()=>editCourse(course),'blue')}</div><div class="intro"><h1>${esc(course.name)}</h1><p>${esc(course.cat)} · 已完成 ${pct(course)}%</p>${course.desc?`<div class="summaryWindow"><div class="courseDescription" tabindex="0" aria-label="课程简介">${esc(course.desc)}</div></div>`:''}</div><div class="row"><h2>课程目录</h2>${btn(icon('plus')+'添加章节',()=>editChapter(),'blue')}</div>${toc(true)}`
 }
 function chapterIntro(h,compact=false){
  if(!h.intro)return ''
@@ -655,7 +655,20 @@ function validate(d){
 }
 document.documentElement.dataset.lessonImport='1'
 start()
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('离线缓存失败，请联网刷新'))
+if('serviceWorker' in navigator){
+ const workers=navigator.serviceWorker
+ if(workers.controller){
+  workers.addEventListener('controllerchange',()=>{
+   if(!dlg.open&&!course&&!busy&&!pending)location.reload()
+   else toast('新版已就绪，重新打开即可更新')
+  },{once:true})
+ }
+ workers.register('./sw.js',{updateViaCache:'none'}).then(registration=>{
+  document.addEventListener('visibilitychange',()=>{
+   if(!document.hidden&&navigator.onLine)registration.update().catch(()=>{})
+  })
+ }).catch(()=>toast('离线缓存失败，请联网刷新'))
+}
 
 async function deviceCheck(){
  const results=document.createElement('div')
