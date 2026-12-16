@@ -57,8 +57,8 @@ small,p,.meta{color:var(--muted);font-size:14px;font-weight:400}p{margin:14px 0}
  .sample[aria-pressed=true]::after{width:15px;height:15px;font-size:11px}
 }
 .caption{padding:14px 2px 0}.caption strong{font-size:18px;font-weight:600}.meta{margin:6px 0 11px;font-size:13px}
-.vertical{grid-template-columns:1fr}.vertical .card,.intro{display:flex;gap:24px;justify-content:flex-start}.vertical .cover,.intro .cover{width:24%;max-width:240px;flex:none}.vertical .caption{flex:1;padding:0}
-.intro{margin:28px 0 40px;align-items:center}.item,.result{border-bottom:1px solid var(--border);padding:12px 0}.grow{flex:1;justify-content:flex-start;text-align:left}.grow small{width:26px}
+.vertical{grid-template-columns:1fr}.vertical .card{display:flex;gap:24px;justify-content:flex-start}.vertical .cover{width:24%;max-width:240px;flex:none}.vertical .caption{flex:1;padding:0}
+.intro{margin:22px 0 32px}.item,.result{border-bottom:1px solid var(--border);padding:12px 0}.grow{flex:1;justify-content:flex-start;text-align:left}.grow small{width:26px}
 .result{width:100%;line-height:1.8}.result b,.result small{display:block}.item .result{border:0}
 dialog{padding:0;background:var(--bg);color:inherit;border:0;width:min(480px,96vw);max-width:100%;max-height:90dvh;border-radius:20px;overscroll-behavior:contain}
 dialog::backdrop{background:#23163570;backdrop-filter:blur(4px)}
@@ -84,7 +84,7 @@ main{padding:22px 0 calc(106px + env(safe-area-inset-bottom))}h2{font-size:22px}
 .hero h1{font-size:23px;max-width:100%}.eyebrow{font-size:13px}.stat{font-size:12px;gap:7px;margin:10px 0 24px}.stat .meter{width:55px}
 .primary{font-size:15px;padding:0 18px}.filters{margin:8px 0 14px}.pill,.selected{font-size:13px;padding:0 13px}
 .grid{gap:24px 15px}.cover{border-radius:12px}.caption{padding:9px 0 0}.caption strong{font-size:15px}.meta{font-size:12px;margin:4px 0 8px}
-.intro{display:block}.intro .cover{width:45%}.body{padding:10px 18px calc(18px + env(safe-area-inset-bottom))}dialog{margin:auto auto 0;width:100%;border-radius:20px 20px 0 0}
+.body{padding:10px 18px calc(18px + env(safe-area-inset-bottom))}dialog{margin:auto auto 0;width:100%;border-radius:20px 20px 0 0}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 .cloud.warn{color:#d77812}
@@ -216,7 +216,7 @@ button.conceptLink:hover,button.conceptLink:focus-visible{background:var(--pale)
 article [data-row],article mark{-webkit-user-select:text;user-select:text}
 article button.conceptLink{color:var(--blue);text-decoration-line:underline;text-decoration-style:dotted}
 
-.intro>div{min-width:0}
+.intro .summaryWindow{max-height:min(10rem,30vh)}
 .summaryWindow{
  max-height:min(8rem,24vh);overflow-y:auto;white-space:pre-wrap;
  padding:10px 14px;border-radius:12px;background:var(--soft);

@@ -238,7 +238,7 @@ function remove(c,h){
 }
 const back=(label,f)=>btn(icon('back')+esc(label),f,'blue')
 function detail(){
- return `<div class="row">${back('课程库',()=>go(tabs[0]))}${btn(icon('edit')+'编辑课程',()=>editCourse(course),'blue')}</div><div class="intro">${art(course.cover)}<div><h1>${esc(course.name)}</h1><p>${esc(course.cat)} · 已完成 ${pct(course)}%</p>${course.desc?`<div class="summaryWindow" tabindex="0" aria-label="课程简介">${esc(course.desc)}</div>`:''}</div></div><div class="row"><h2>课程目录</h2>${btn(icon('plus')+'添加章节',()=>editChapter(),'blue')}</div>${toc(true)}`
+ return `<div class="row">${back('课程库',()=>go(tabs[0]))}${btn(icon('edit')+'编辑课程',()=>editCourse(course),'blue')}</div><div class="intro"><h1>${esc(course.name)}</h1><p>${esc(course.cat)} · 已完成 ${pct(course)}%</p>${course.desc?`<div class="summaryWindow" tabindex="0" aria-label="课程简介">${esc(course.desc)}</div>`:''}</div><div class="row"><h2>课程目录</h2>${btn(icon('plus')+'添加章节',()=>editChapter(),'blue')}</div>${toc(true)}`
 }
 function chapterIntro(h,compact=false){
  if(!h.intro)return ''
